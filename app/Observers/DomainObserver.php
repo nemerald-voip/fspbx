@@ -83,16 +83,20 @@ class DomainObserver
             return;
         }
 
-        // 1) Delete related DB rows for this domain
+        // 1) Unload the domain's gateways from FreeSWITCH while their rows still exist.
+        //    Removing the XML files below does not stop a gateway that is already loaded.
+        $this->unloadDomainGateways($domain);
+
+        // 2) Delete related DB rows for this domain
         $this->cleanupDomainDatabase($domain);
 
-        // 2) Load switch dirs from default_settings into our local map
+        // 3) Load switch dirs from default_settings into our local map
         $this->loadSwitchDirs();
 
-        // 3) Delete dialplan, directory, fax, recordings, voicemail, gateways, etc.
+        // 4) Delete dialplan, directory, fax, recordings, voicemail, gateways, etc.
         $this->cleanupSwitchFilesForDomain($domainName);
 
-        // 4) Reload XML via bgapi
+        // 5) Reload XML via bgapi
         try {
             if ($this->eslService->isConnected()) {
                 $result = $this->eslService->executeCommand('bgapi reloadxml');
@@ -111,6 +115,49 @@ class DomainObserver
 
         // 7) Clear session
         $this->clearFusionSession();
+    }
+
+    /**
+     * Kill every enabled gateway of the domain on the local FreeSWITCH, the same
+     * way deleting a gateway from the Gateways page does. Without this the
+     * gateway stays loaded (and registered with the carrier) after the domain
+     * and its gateway rows are gone.
+     */
+    protected function unloadDomainGateways(Domain $domain): void
+    {
+        try {
+            $gateways = $domain->gateways()
+                ->where('enabled', 'true')
+                ->get(['gateway_uuid', 'profile']);
+        } catch (\Throwable $e) {
+            logger('DomainObserver.unloadDomainGateways: unable to load gateways: ' .
+                $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+            return;
+        }
+
+        if ($gateways->isEmpty()) {
+            return;
+        }
+
+        if (!$this->eslService->isConnected()) {
+            logger('DomainObserver.unloadDomainGateways: ESL not connected, gateways of domain '
+                . $domain->domain_name . ' stay loaded in FreeSWITCH');
+            return;
+        }
+
+        foreach ($gateways as $gateway) {
+            $profile = "'" . addcslashes($gateway->profile ?: 'external', "\\'") . "'";
+
+            try {
+                $this->eslService->executeCommand(
+                    sprintf('sofia profile %s killgw %s', $profile, $gateway->gateway_uuid),
+                    false
+                );
+            } catch (\Throwable $e) {
+                logger('DomainObserver.unloadDomainGateways: killgw failed for ' . $gateway->gateway_uuid . ': ' .
+                    $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+            }
+        }
     }
 
     /**
