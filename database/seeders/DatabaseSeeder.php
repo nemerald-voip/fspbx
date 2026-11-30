@@ -108,8 +108,6 @@ class DatabaseSeeder extends Seeder
     private function createPermissions()
     {
         $permissions = [
-            ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_view'],
-            ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_edit'],
             ['application_name' => 'Contacts', 'permission_name' => 'contact_view'],
             ['application_name' => 'Contacts', 'permission_name' => 'contact_add'],
             ['application_name' => 'Contacts', 'permission_name' => 'contact_edit'],
@@ -510,6 +508,10 @@ class DatabaseSeeder extends Seeder
             ['application_name' => 'Dynamic Routes', 'permission_name' => 'dynamic_route_update'],
             ['application_name' => 'Dynamic Routes', 'permission_name' => 'dynamic_route_delete'],
         ];
+        if (Schema::hasTable('v_database_transactions')) {
+            $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_view'];
+            $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_edit'];
+        }
         $timestamp = date("Y-m-d H:i:s");
 
         // 1) Find which permission_names already exist (so we don't touch them)
@@ -542,8 +544,6 @@ class DatabaseSeeder extends Seeder
     {
         $permissionsByGroup = [
             'superadmin' => [
-                'database_transaction_view',
-                'database_transaction_edit',
                 'contact_view',
                 'contact_add',
                 'contact_edit',
@@ -1199,6 +1199,11 @@ class DatabaseSeeder extends Seeder
             ],
         ];
 
+
+        if (Schema::hasTable('v_database_transactions')) {
+            $permissionsByGroup['superadmin'][] = 'database_transaction_view';
+            $permissionsByGroup['superadmin'][] = 'database_transaction_edit';
+        }
 
         // Groups by name -> uuid
         $groupNames = array_keys($permissionsByGroup);

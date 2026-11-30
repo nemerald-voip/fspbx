@@ -101,7 +101,6 @@ class DefaultMenu
                     ['title' => __('Ringotel App Settings', [], $locale), 'link' => '/apps', 'groups' => ['superadmin', 'admin']],
                     ['title' => __('SIP Profiles', [], $locale), 'link' => '/sip-profiles', 'groups' => ['superadmin']],
                     ['title' => __('System Settings', [], $locale), 'link' => '/system-settings', 'groups' => ['superadmin']],
-                    ['title' => __('Transactions', [], $locale), 'link' => '/database-transactions', 'groups' => ['superadmin']],
                     ['title' => __('Variables', [], $locale), 'link' => '/vars', 'groups' => ['superadmin']],
                 ],
             ],

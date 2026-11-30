@@ -36,7 +36,6 @@ class InstallSchema
         $this->ensureStreamsSchema();
         $this->ensureSwitchVariablesSchema();
         $this->ensureCallDetailRecordsSchema();
-        $this->ensureDatabaseTransactionsSchema();
         $this->ensureVoicemailsSchema();
         $this->ensureVoicemailGreetingsSchema();
         $this->ensureBridgesSchema();
@@ -731,29 +730,6 @@ class InstallSchema
         });
     }
 
-    public function ensureDatabaseTransactionsSchema(): void
-    {
-        if (Schema::hasTable('v_database_transactions')) {
-            return;
-        }
-
-        Schema::create('v_database_transactions', function (Blueprint $table) {
-            $table->uuid('domain_uuid')->nullable();
-            $table->uuid('database_transaction_uuid')->primary();
-            $table->uuid('user_uuid')->nullable();
-            $table->text('app_name')->nullable();
-            $table->uuid('app_uuid')->nullable();
-            $table->text('transaction_code')->nullable();
-            $table->text('transaction_address')->nullable();
-            $table->text('transaction_type')->nullable();
-            $table->timestampTz('transaction_date', null)->nullable();
-            $table->text('transaction_old')->nullable();
-            $table->text('transaction_new')->nullable();
-            $table->text('transaction_result')->nullable();
-            $this->addAuditColumns($table, null);
-        });
-    }
-
     public function ensureCallDetailRecordsSchema(): void
     {
         if (Schema::hasTable('v_xml_cdr')) {
@@ -952,11 +928,11 @@ class InstallSchema
         }
     }
 
-    private function addAuditColumns(Blueprint $table, ?int $precision = 0): void
+    private function addAuditColumns(Blueprint $table): void
     {
-        $table->timestampTz('insert_date', $precision)->nullable();
+        $table->timestampTz('insert_date')->nullable();
         $table->uuid('insert_user')->nullable();
-        $table->timestampTz('update_date', $precision)->nullable();
+        $table->timestampTz('update_date')->nullable();
         $table->uuid('update_user')->nullable();
     }
 

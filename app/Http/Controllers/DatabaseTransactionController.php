@@ -7,6 +7,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -17,7 +18,7 @@ class DatabaseTransactionController extends Controller
 
     public function index()
     {
-        if (! userCheckPermission('database_transaction_view')) {
+        if (! $this->canAccessHistory('database_transaction_view')) {
             return redirect('/');
         }
 
@@ -39,7 +40,7 @@ class DatabaseTransactionController extends Controller
 
     public function getData(Request $request)
     {
-        if (! userCheckPermission('database_transaction_view')) {
+        if (! $this->canAccessHistory('database_transaction_view')) {
             return response()->json([
                 'messages' => ['error' => [__('Access denied.')]],
             ], 403);
@@ -73,15 +74,15 @@ class DatabaseTransactionController extends Controller
             ->appends($request->query());
     }
 
-    public function show(DatabaseTransaction $database_transaction): JsonResponse
+    public function show(string $database_transaction): JsonResponse
     {
-        if (! userCheckPermission('database_transaction_view')) {
+        if (! $this->canAccessHistory('database_transaction_view')) {
             return response()->json([
                 'messages' => ['error' => [__('Access denied.')]],
             ], 403);
         }
 
-        $transaction = $this->findScopedTransaction($database_transaction->database_transaction_uuid);
+        $transaction = $this->findScopedTransaction($database_transaction);
 
         if (! $transaction) {
             return response()->json([
@@ -94,15 +95,15 @@ class DatabaseTransactionController extends Controller
         ]);
     }
 
-    public function undo(DatabaseTransaction $database_transaction): JsonResponse
+    public function undo(string $database_transaction): JsonResponse
     {
-        if (! userCheckPermission('database_transaction_edit')) {
+        if (! $this->canAccessHistory('database_transaction_edit')) {
             return response()->json([
                 'messages' => ['error' => [__('Access denied.')]],
             ], 403);
         }
 
-        $transaction = $this->findScopedTransaction($database_transaction->database_transaction_uuid);
+        $transaction = $this->findScopedTransaction($database_transaction);
 
         if (! $transaction) {
             return response()->json([
@@ -141,6 +142,11 @@ class DatabaseTransactionController extends Controller
         return response()->json([
             'messages' => ['success' => [__('Transaction undone successfully.')]],
         ]);
+    }
+
+    private function canAccessHistory(string $permission): bool
+    {
+        return userCheckPermission($permission) && Schema::hasTable('v_database_transactions');
     }
 
     private function scopedTransactions(Request $request): QueryBuilder
@@ -391,17 +397,12 @@ class DatabaseTransactionController extends Controller
             return true;
         };
 
-        try {
+        $connection->transaction(function () use ($database, $payload, $checkPermission) {
             $result = $database->save($payload, true, $checkPermission, auth()->id());
             if (($result['code'] ?? null) !== '200') {
                 throw new \RuntimeException('The transaction writer could not restore the original records.');
             }
-        } catch (\Throwable $e) {
-            if ($database->db->inTransaction()) {
-                $database->db->rollBack();
-            }
-            throw $e;
-        }
+        });
     }
 
     private function userOptions(): array
