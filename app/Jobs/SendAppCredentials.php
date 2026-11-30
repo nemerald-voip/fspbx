@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Mail\AppCredentials;
 use App\Models\DefaultSettings;
+use App\Models\Domain;
 use Illuminate\Bus\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -122,6 +123,10 @@ class SendAppCredentials implements ShouldQueue
      */
     public function handle()
     {
+        $domainUuid = $this->attributes['domain_uuid'] ?? null;
+        if ($domainUuid && ! Domain::whereKey($domainUuid)->exists()) {
+            return;
+        }
         $this->attributes['logId'] ??= $this->job?->uuid() ?: (string) Str::uuid();
 
         // Allow only 2 emails every 1 second

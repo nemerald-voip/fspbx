@@ -143,14 +143,14 @@ if (!function_exists('getFusionPBXPreviousURL')) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "extension_edit.php")) . "extensions.php";
         } elseif (strpos($previous_url, "ring_group_edit.php")) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "ring_group_edit.php")) . "ring_groups.php";
-        } elseif (strpos($previous_url, "device_edit.php")) {
-            $url = substr($previous_url, 0, strpos(url()->previous(), "device_edit.php")) . "devices.php";
+        } elseif (str_contains($previous_url, '/app/devices/')) {
+            $url = url('/devices');
         } elseif (strpos($previous_url, "dialplan_edit.php")) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "dialplan_edit.php")) . "dialplans.php";
         } elseif (strpos($previous_url, "ivr_menu_edit.php")) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "ivr_menu_edit.php")) . "ivr_menus.php";
-        } elseif (strpos($previous_url, "voicemail_edit.php")) {
-            $url = substr($previous_url, 0, strpos(url()->previous(), "voicemail_edit.php")) . "voicemails.php";
+        } elseif (str_contains($previous_url, '/app/voicemails/')) {
+            $url = url('/voicemails');
         } elseif (strpos($previous_url, "/extensions/")) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "/extensions/")) . "/extensions";
         } elseif (strpos($previous_url, "/faxes/")) {

@@ -28,6 +28,7 @@ class PhoneNumberAuthorizationTest extends TestCase
             'cache.default' => 'array', 'session.driver' => 'array', 'logging.default' => 'null',
         ]);
         DB::purge('phone_authorization');
+        $this->withoutMiddleware([\App\Http\Middleware\CheckFusionPBXLogin::class, \App\Http\Middleware\NoStoreByDefault::class]);
         Bus::fake();
         Http::preventStrayRequests();
         Process::fake();
@@ -80,6 +81,7 @@ class PhoneNumberAuthorizationTest extends TestCase
     {
         return [
             ['GET', '/api/phone-numbers/data', 'destination_view', []],
+            ['GET', '/phone-numbers-export', 'destination_export', []],
             ['POST', '/api/phone-numbers/select-all', 'destination_view', []],
             ['POST', '/api/phone-numbers', 'destination_add', []],
             ['PUT', '/api/phone-numbers/'.self::LOCAL, 'destination_edit', []],
@@ -116,6 +118,53 @@ class PhoneNumberAuthorizationTest extends TestCase
         $this->permissions('destination_view', 'destination_all');
         $this->postJson('/api/phone-numbers/select-all', ['filter' => ['showGlobal' => true]])->assertOk()->assertJsonPath('items', [self::LOCAL, self::FOREIGN]);
         $this->getJson('/api/phone-numbers/data?filter[showGlobal]=true')->assertOk()->assertJsonCount(2, 'data');
+    }
+
+    public static function exportScopes(): array
+    {
+        $local = '(213) 555-0100';
+        $london = '020 7946 0958';
+
+        return [
+            'global view' => [true, ['filter' => ['showGlobal' => 'true']], [$london, $local]],
+            'default view' => [true, [], [$local]],
+            'local view' => [true, ['filter' => ['showGlobal' => 'false']], [$local]],
+            'local permission' => [false, ['filter' => ['showGlobal' => 'true']], [$local]],
+            'global search' => [true, ['filter' => ['showGlobal' => 'true', 'search' => 'london']], [$london]],
+            'number search' => [true, ['filter' => ['showGlobal' => 'true', 'search' => '+44 20 7946 0958']], [$london]],
+            'global sort' => [true, ['filter' => ['showGlobal' => 'true'], 'sort' => '-destination_number'], [$local, $london]],
+        ];
+    }
+
+    /** @dataProvider exportScopes */
+    public function test_csv_download_matches_the_selected_view(bool $globalAccess, array $query, array $expectedNumbers): void
+    {
+        $this->withoutExceptionHandling();
+        $this->permissions(...($globalAccess ? ['destination_export', 'destination_all'] : ['destination_export']));
+        config(['excel.temporary_files.local_path' => sys_get_temp_dir()]);
+        foreach ([self::A => 'US', self::B => 'GB'] as $domain => $country) {
+            DB::table('v_domain_settings')->insert([
+                'domain_uuid' => $domain, 'domain_setting_subcategory' => 'country',
+                'domain_setting_value' => $country, 'domain_setting_enabled' => 'true',
+            ]);
+        }
+        DB::table('v_destinations')->where('destination_uuid', self::FOREIGN)->update([
+            'destination_number' => '2079460958', 'destination_prefix' => '44', 'destination_description' => 'London',
+        ]);
+
+        $response = $this->get(route('phone-numbers.export', $query))->assertOk()->assertDownload('phone_numbers.csv');
+        $path = $response->baseResponse->getFile()->getPathname();
+        try {
+            $file = new \SplFileObject($path, 'r');
+            $this->assertSame(['country_code', 'phone_number', 'destination', 'description'], $file->fgetcsv(',', '"', ''));
+            $numbers = [];
+            while (($row = $file->fgetcsv(',', '"', '')) !== false && $row !== [null]) {
+                $numbers[] = $row[1];
+            }
+            $this->assertSame($expectedNumbers, $numbers);
+        } finally {
+            unlink($path);
+        }
     }
 
     public static function bulkActions(): array
@@ -282,7 +331,6 @@ class PhoneNumberAuthorizationTest extends TestCase
 
     public function test_import_preflights_all_routing_and_keeps_the_session_account(): void
     {
-        $this->withoutMiddleware([\App\Http\Middleware\CheckFusionPBXLogin::class, \App\Http\Middleware\NoStoreByDefault::class]);
         $this->permissions('destination_import');
         $items = [
             ['destination_number' => '2135550110', 'routing_type' => 'extensions', 'routing_extension' => '100'],
@@ -400,7 +448,6 @@ class PhoneNumberAuthorizationTest extends TestCase
 
     public function test_import_requests_reject_invalid_rows_duplicates_and_missing_uploads(): void
     {
-        $this->withoutMiddleware([\App\Http\Middleware\CheckFusionPBXLogin::class, \App\Http\Middleware\NoStoreByDefault::class]);
         $this->permissions('destination_import');
         $this->postJson('/phone-numbers/import')->assertUnprocessable()->assertJsonValidationErrors('file');
         foreach ([

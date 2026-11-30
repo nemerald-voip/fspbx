@@ -12,10 +12,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class VoicemailMessagesController extends Controller
 {
@@ -37,7 +37,7 @@ class VoicemailMessagesController extends Controller
      *
      * @return \Illuminate\Http\Response
      */
-    public function index()
+    public function index(Request $request)
     {
         // Check permissions
         if (!userCheckPermission("voicemail_message_view")) {
@@ -56,6 +56,16 @@ class VoicemailMessagesController extends Controller
             }])
             ->firstOrFail();
 
+        $play = $request->query('play');
+        $linkedMessage = null;
+        if (is_string($play) && Str::isUuid($play)) {
+            $linkedMessage = DB::table('v_voicemail_messages')
+                ->where('domain_uuid', $domain_uuid)
+                ->where('voicemail_uuid', $voicemail_uuid)
+                ->where('voicemail_message_uuid', $play)
+                ->first(['voicemail_message_uuid', 'message_status']);
+        }
+
         // Apply the exact logic from your CallRoutingOptionsService
         if ($mailbox->extension) {
             // Use extension's name_formatted (e.g., "John Doe - 101")
@@ -73,6 +83,7 @@ class VoicemailMessagesController extends Controller
             $this->viewName,
             [
                 'voicemail_uuid' => $voicemail_uuid,
+                'linkedMessage' => $linkedMessage,
 
                 'mailbox_label'  => $mailboxLabel,
 
@@ -225,31 +236,7 @@ class VoicemailMessagesController extends Controller
         }
 
         $message = VoicemailMessages::findOrFail($message_uuid);
-        $file = $voicemailMessageUrlService->resolveMessageFile($message);
-
-        if (!$file) {
-            abort(404, __('Voicemail recording not found.'));
-        }
-
-        $disk = Storage::disk('voicemail');
-
-        if (config('filesystems.disks.voicemail.driver') === 'local') {
-            return response()->download($disk->path($file['path']), $file['filename'], [
-                'Cache-Control' => 'private, max-age=0, no-cache',
-            ]);
-        }
-
-        return response()->streamDownload(function () use ($disk, $file) {
-            $stream = $disk->readStream($file['path']);
-            fpassthru($stream);
-
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-        }, $file['filename'], [
-            'Content-Type' => $file['mime'],
-            'Cache-Control' => 'private, max-age=0, no-cache',
-        ]);
+        return $voicemailMessageUrlService->audioResponse($message, true);
     }
 
 
@@ -401,55 +388,13 @@ class VoicemailMessagesController extends Controller
         ]);
     }
 
-    public function getFile($uuid)
+    public function getFile(string $uuid, VoicemailMessageUrlService $voicemailMessageUrlService)
     {
-        $message = VoicemailMessages::where('voicemail_message_uuid', $uuid)
+        $message = VoicemailMessages::whereKey($uuid)
             ->where('domain_uuid', session('domain_uuid'))
-            ->with('voicemail')
             ->firstOrFail();
 
-        $path = session('domain_name') . '/' . $message->voicemail->voicemail_id . '/msg_' . $uuid . '.wav';
-
-        $disk = Storage::disk('voicemail');
-
-        if (!$disk->exists($path)) {
-            abort(404);
-        }
-
-        // Determine if we are downloading or playing
-        $isDownload = request()->has('download');
-
-        // If your storage is LOCAL, this is the most robust way to support seeking
-        if (config("filesystems.disks.voicemail.driver") === 'local') {
-            $fullPath = $disk->path($path);
-
-            $response = new BinaryFileResponse($fullPath);
-
-            if ($isDownload) {
-                $response->setContentDisposition('attachment', "msg_$uuid.wav");
-            } else {
-                $response->setContentDisposition('inline');
-            }
-
-            return $response;
-        }
-
-        // If your storage is S3 or other remote drivers, use this streamed approach:
-        $size = $disk->size($path);
-        $type = $disk->mimeType($path);
-        $stream = $disk->readStream($path);
-
-        return response()->stream(function () use ($stream) {
-            fpassthru($stream);
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-        }, 200, [
-            "Content-Type" => $type,
-            "Content-Length" => $size,
-            "Content-Disposition" => ($isDownload ? 'attachment' : 'inline') . "; filename=\"msg_$uuid.wav\"",
-            "Accept-Ranges" => "bytes",
-        ]);
+        return $voicemailMessageUrlService->audioResponse($message, request()->has('download'));
     }
 
 

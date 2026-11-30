@@ -7,6 +7,7 @@ use App\Http\Middleware\CheckFusionPBXLogin;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\NoStoreByDefault;
 use App\Models\User;
+use App\Services\Install\InstallSchema;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\{Cache, DB, File, Http, Schema};
@@ -42,33 +43,7 @@ class ConferenceSessionTest extends TestCase
         $this->withSession(['domain_uuid' => self::ACCOUNT, 'domain_name' => 'a.invalid', 'domain.language.code' => 'en-us', 'permissions' => []]);
         Cache::put(self::ACCOUNT . '_timeZone', 'America/Los_Angeles');
 
-        Schema::create('v_conference_rooms', function (Blueprint $table) {
-            $table->uuid('conference_room_uuid')->primary();
-            $table->uuid('domain_uuid');
-            $table->text('conference_room_name');
-            $table->text('description')->nullable();
-        });
-        Schema::create('v_conference_sessions', function (Blueprint $table) {
-            $table->uuid('conference_session_uuid')->primary();
-            $table->uuid('domain_uuid');
-            $table->uuid('meeting_uuid');
-            $table->text('profile');
-            $table->text('recording')->nullable();
-            $table->bigInteger('start_epoch');
-            $table->bigInteger('end_epoch')->nullable();
-        });
-        Schema::create('v_conference_session_details', function (Blueprint $table) {
-            $table->uuid('conference_session_detail_uuid')->primary();
-            $table->uuid('domain_uuid');
-            $table->uuid('conference_session_uuid');
-            $table->uuid('uuid')->nullable();
-            $table->text('caller_id_name');
-            $table->text('caller_id_number');
-            $table->text('moderator');
-            $table->text('network_addr');
-            $table->bigInteger('start_epoch');
-            $table->bigInteger('end_epoch')->nullable();
-        });
+        app(InstallSchema::class)->ensureConferenceCentersSchema();
         Schema::create('v_xml_cdr', function (Blueprint $table) {
             $table->uuid('xml_cdr_uuid')->primary();
             $table->uuid('domain_uuid');

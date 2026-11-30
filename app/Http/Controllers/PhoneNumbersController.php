@@ -20,7 +20,6 @@ use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Http\RedirectResponse;
 use Spatie\QueryBuilder\QueryBuilder;
 use Spatie\QueryBuilder\AllowedFilter;
-use Spatie\QueryBuilder\AllowedSort;
 use Illuminate\Support\Facades\Session;
 use Maatwebsite\Excel\HeadingRowImport;
 use App\Services\CallRoutingOptionsService;
@@ -229,9 +228,8 @@ class PhoneNumbersController extends Controller
         abort_unless(userCheckPermission('destination_view'), 403);
 
         $perPage = fspbx_pagination_per_page();
-        $currentDomain = session('domain_uuid');
 
-        $data = QueryBuilder::for(app(PhoneNumberAccessService::class)->query())
+        $data = app(PhoneNumberAccessService::class)->listingQuery()
             ->select([
                 'destination_uuid',
                 'destination_number',
@@ -243,58 +241,9 @@ class PhoneNumbersController extends Controller
                 'fax_uuid',
                 'domain_uuid',
             ])
-            // allow ?filter[username]=foo or ?filter[user_email]=bar
-            ->allowedFilters([
-                // Only email and name_formatted
-                AllowedFilter::callback('search', function ($query, $value) {
-                    $s = trim((string) $value);
-                    if ($s === '') {
-                        return;
-                    }
-
-                    // If it contains any letters, keep original behavior (text search)
-                    if (preg_match('/[A-Za-z]/', $s)) {
-                        $query->where(function ($q) use ($s) {
-                            $q->where('destination_number', 'ilike', "%{$s}%")
-                                ->orWhere('destination_description', 'ilike', "%{$s}%")
-                                ->orWhere('destination_actions', 'ilike', "%{$s}%");
-                        });
-                        return;
-                    }
-
-                    // Resolve the national digits using the account or explicit country code.
-                    $parts = app(\App\Services\PhoneNumberService::class)->destinationParts($s, null, session('domain_uuid'));
-                    $digits = preg_replace('/\D+/', '', $parts['destination_number']);
-
-                    if ($digits === '') {
-                        return;
-                    }
-
-                    // Search destination_number after stripping non-digits in SQL (Postgres)
-                    $pattern = '%' . implode('%', str_split($digits)) . '%';
-                    $query->where('destination_number', 'ilike', $pattern);                        
-                }),
-                AllowedFilter::callback('showGlobal', function ($query, $value) use ($currentDomain) {
-                    if (!filter_var($value, FILTER_VALIDATE_BOOLEAN) || !userCheckPermission('destination_all')) {
-                        $query->where('domain_uuid', $currentDomain);
-                    }
-                })->default(false)->nullable(),
-            ])
-
             ->with(['domain' => function ($query) {
                 $query->select('domain_uuid', 'domain_name', 'domain_description');
             }])
-
-            ->allowedSorts([
-                'destination_number',
-                'destination_description',
-                'destination_enabled',
-                AllowedSort::callback('destination_actions', function ($query, bool $descending, string $property) {
-                    $direction = $descending ? 'desc' : 'asc';
-                    $query->orderByRaw("CAST({$property} AS TEXT) {$direction}");
-                }),
-            ])
-            ->defaultSort('destination_number')
             ->paginate($perPage)
             ->through(function (Destinations $destination) {
                 $extras = array_values(array_filter([

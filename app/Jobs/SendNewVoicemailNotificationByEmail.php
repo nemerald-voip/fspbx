@@ -218,7 +218,7 @@ class SendNewVoicemailNotificationByEmail implements ShouldQueue
                 }
             }
 
-            if ($voicemailFileMode === 'link' && $attachment_path) {
+            if ($voicemailFileMode === 'link') {
                 $downloadUrl = app(VoicemailMessageUrlService::class)->downloadUrlForMessage($message);
             }
 

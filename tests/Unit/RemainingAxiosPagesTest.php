@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Http\Controllers\DomainGroupsController;
 use App\Http\Controllers\ProFeaturesController;
 use App\Http\Controllers\SpeedDialController;
+use App\Services\Install\InstallSchema;
 use App\Services\KeygenAPIService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
@@ -52,6 +53,9 @@ class RemainingAxiosPagesTest extends TestCase
             if ($controller instanceof SpeedDialController) {
                 $this->assertTrue($response['props']['permissions']['update']);
                 $this->assertFalse($response['props']['permissions']['create']);
+                session()->push('permissions', (object) ['permission_name' => 'contact_add']);
+                $response = $controller->index($request)->toResponse($request)->getData(true);
+                $this->assertTrue($response['props']['permissions']['create']);
             }
         }
         $this->assertSame([], DB::getQueryLog());
@@ -96,15 +100,19 @@ class RemainingAxiosPagesTest extends TestCase
 
     public function test_speed_dial_data_and_selection_remain_in_the_current_account(): void
     {
-        Schema::create('v_contacts', function (Blueprint $table) {
-            foreach (['contact_uuid', 'domain_uuid', 'contact_organization'] as $field) $table->string($field);
+        app(InstallSchema::class)->ensureContactDirectorySchema();
+        Schema::create('v_domain_settings', function (Blueprint $table) {
+            $table->string('domain_uuid');
+            $table->string('domain_setting_subcategory');
+            $table->string('domain_setting_value');
+            $table->string('domain_setting_enabled');
         });
-        Schema::create('v_contact_phones', function (Blueprint $table) {
-            foreach (['contact_phone_uuid', 'contact_uuid', 'phone_number', 'phone_speed_dial', 'insert_date'] as $field) $table->string($field)->nullable();
-        });
-        Schema::create('v_contact_users', function (Blueprint $table) {
-            foreach (['contact_user_uuid', 'contact_uuid', 'user_uuid'] as $field) $table->string($field);
-        });
+        DB::table('v_domain_settings')->insert([
+            'domain_uuid' => 'account-a',
+            'domain_setting_subcategory' => 'country',
+            'domain_setting_value' => 'US',
+            'domain_setting_enabled' => 'true',
+        ]);
         foreach ([['first', 'account-a', 'Alpha'], ['second', 'account-a', 'Beta'], ['hidden', 'account-b', 'Gamma']] as [$id, $account, $name]) {
             DB::table('v_contacts')->insert(['contact_uuid' => $id, 'domain_uuid' => $account, 'contact_organization' => $name]);
         }

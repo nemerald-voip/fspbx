@@ -2,21 +2,10 @@
 
 namespace App\Console\Commands\Updates;
 
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Symfony\Component\Process\Process;
 
 class Update0940
 {
-    protected $fileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/vars/app_defaults.php';
-    protected $filePath;
-
-
-    public function __construct()
-    {
-        $this->filePath = base_path('public/app/vars/app_defaults.php');
-    }
-
     /**
      * Apply update steps.
      *
@@ -24,10 +13,6 @@ class Update0940
      */
     public function apply()
     {
-        if (!$this->downloadAndReplaceFile($this->fileUrl, $this->filePath, 'app_defaults.php')) {
-            return false;
-        }
-
         // Enable and restart required systemd services
         $this->enableAndRestartServices(['email_queue', 'fax_queue', 'event_guard']);
 
@@ -37,29 +22,6 @@ class Update0940
         return true;
     }
 
-    /**
-     * Download a file from a URL and replace the local file.
-     *
-     * @return bool
-     */
-    protected function downloadAndReplaceFile($url, $filePath, $fileName)
-    {
-        try {
-            $response = Http::get($url);
-
-            if ($response->successful()) {
-                File::put($filePath, $response->body());
-                echo "$fileName file downloaded and replaced successfully.\n";
-                return true;
-            } else {
-                echo "Error downloading $fileName. Status Code: " . $response->status() . "\n";
-                return false;
-            }
-        } catch (\Exception $e) {
-            echo "Error downloading $fileName: " . $e->getMessage() . "\n";
-            return false;
-        }
-    }
 
     /**
      * Check if systemd services are enabled and enable/restart them if necessary.

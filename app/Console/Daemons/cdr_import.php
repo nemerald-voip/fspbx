@@ -1418,16 +1418,33 @@ if (!class_exists('cdr_import')) {
 					}
 
 					//build the application urls
+					$language_app = $app['application'] ?? '';
 					$destination_url = "/app/".($app['application'] ?? '')."/".$destination->singular($app['application'] ?? '')."_edit.php?id=".($app["uuid"] ?? '');
 					$application_url = "/app/".($app['application'] ?? '')."/".($app['application'] ?? '').".php";
 					if (!empty($app['application']) && $app['application'] == 'call_centers') {
-						$destination_url = "/app/".($app['application'] ?? '')."/".$destination->singular($app['application'] ?? '')."_queue_edit.php?id=".($app["uuid"] ?? '');
-						$application_url = "/app/".($app['application'] ?? '')."/".$destination->singular($app['application'] ?? '')."_queues.php";
+						$application_url = "/basic-queues";
+						$destination_url = $application_url."?queue_uuid=".rawurlencode($app['uuid'] ?? '');
+						$language_app = 'destinations';
+					}
+					elseif ($language_app == 'conferences') {
+						$application_url = "/conferences";
+						$destination_url = $application_url."?conference_uuid=".rawurlencode($app['uuid'] ?? '');
+						$language_app = 'destinations';
+					}
+					elseif ($language_app == 'voicemails') {
+						$application_url = "/voicemails";
+						$destination_url = $application_url."/".rawurlencode($app['uuid'])."/messages";
+						$language_app = 'destinations';
+					}
+					elseif ($language_app == 'recordings') {
+						$application_url = "/recordings-manager";
+						$destination_url = $application_url."?search=".rawurlencode($app['name'] ?? '');
+						$language_app = 'destinations';
 					}
 
 					//add the application and destination details
 					$language2 = new text;
-					$text2 = $language2->get($this->setting->get('domain', 'language'), 'app/'.($app['application'] ?? ''));
+					$text2 = $language2->get($this->setting->get('domain', 'language'), 'app/'.$language_app);
 					$call_flow_summary[$x]["application_name"] = ($app['application'] ?? '');
 					$call_flow_summary[$x]["application_label"] = trim($text2['title-'.($app['application'] ?? '')] ?? '');
 					$call_flow_summary[$x]["application_url"] = $application_url;

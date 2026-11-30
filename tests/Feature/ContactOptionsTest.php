@@ -1161,6 +1161,14 @@ class ContactOptionsTest extends TestCase
             $table->string('default_setting_value')->nullable();
             $table->string('default_setting_enabled')->nullable();
         });
+        DB::table('v_default_settings')->insert([
+            'default_setting_uuid' => (string) Str::uuid(),
+            'default_setting_category' => 'domain',
+            'default_setting_subcategory' => 'country',
+            'default_setting_name' => 'iso_code',
+            'default_setting_value' => 'US',
+            'default_setting_enabled' => 'true',
+        ]);
 
         Schema::create('contact_addresses', function (Blueprint $table) {
             $table->string('address_uuid')->primary();

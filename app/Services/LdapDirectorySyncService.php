@@ -85,12 +85,13 @@ class LdapDirectorySyncService
             $runValues['ownership_generation'] = $execution->ownership_generation;
         }
 
-        $run = $coordinator->withExecution($execution, fn () => LdapSyncRun::create($runValues));
+        [$domain, $run] = $coordinator->withExecution($execution, function () use ($directory, $runValues) {
+            $domain = Domain::whereKey($directory->domain_uuid)->sharedLock()->firstOrFail();
+            return [$domain, LdapSyncRun::create($runValues)];
+        });
 
         try {
-            $domain = Domain::query()->find($directory->domain_uuid);
-
-            if (! $domain || ! filter_var($domain->domain_enabled, FILTER_VALIDATE_BOOLEAN)) {
+            if (! filter_var($domain->domain_enabled, FILTER_VALIDATE_BOOLEAN)) {
                 throw new RuntimeException('The account for this directory is disabled or no longer exists.');
             }
 
@@ -126,6 +127,8 @@ class LdapDirectorySyncService
             }
 
             return $coordinator->withExecution($execution, function () use ($directory, $domain, $remoteUsers, $remoteGroups, $run) {
+                // Domain deletion locks this row before revoking users. LDAP I/O happens outside this transaction.
+                Domain::whereKey($domain->getKey())->sharedLock()->firstOrFail();
                 $directory->refresh();
                 if (! $directory->enabled) {
                     throw new RuntimeException('The directory was disabled while synchronization was running.');

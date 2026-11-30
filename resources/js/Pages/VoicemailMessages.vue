@@ -168,7 +168,7 @@
                                 <ejs-tooltip :content="$t('Listen')" position='TopCenter'
                                     :target="'#play_tooltip_' + row.voicemail_message_uuid">
                                     <div :id="'play_tooltip_' + row.voicemail_message_uuid">
-                                        <PlayCircleIcon @click="handlePlayVoicemail(row.voicemail_message_uuid)"
+                                        <PlayCircleIcon @click="handlePlayVoicemail(row)"
                                             class="h-9 w-9 transition duration-500 ease-in-out py-2 rounded-full text-blue-500 hover:bg-blue-200 hover:text-blue-700 active:bg-blue-300 active:duration-150 cursor-pointer" />
                                     </div>
                                 </ejs-tooltip>
@@ -292,6 +292,7 @@ const isDownloading = ref(false);
 
 const props = defineProps({
     voicemail_uuid: String,
+    linkedMessage: Object,
     mailbox_label: String,
     startPeriod: String,
     endPeriod: String,
@@ -350,16 +351,17 @@ const filterData = ref({
 
 onMounted(() => {
     handleSearchButtonClick();
+    if (props.linkedMessage) {
+        handlePlayVoicemail(props.linkedMessage);
+    }
 })
 
-const handlePlayVoicemail = (uuid) => {
-    selectedUuid.value = uuid;
+const handlePlayVoicemail = (message) => {
+    selectedUuid.value = message.voicemail_message_uuid;
     showVoicemailPlayerModal.value = true;
 
-    // Status update logic remains the same
-    const msg = data.value.data.find(m => m.voicemail_message_uuid === uuid);
-    if (msg && msg.message_status !== 'saved') {
-        executeStatusUpdate([uuid], 'saved');
+    if (message.message_status !== 'saved') {
+        executeStatusUpdate([message.voicemail_message_uuid], 'saved');
     }
 }
 

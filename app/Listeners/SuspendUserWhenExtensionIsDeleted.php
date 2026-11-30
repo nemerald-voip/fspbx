@@ -114,7 +114,8 @@ class SuspendUserWhenExtensionIsDeleted implements ShouldQueue
             // If there is no more extension with the original email address
             if ($voicemails->count() === 0) {
                 // Find users with this email
-                $user = User::where('user_email', $origEmail)->first();
+                $user = User::where('domain_uuid', $event->extension['domain_uuid'])
+                    ->where('user_email', $origEmail)->first();
             }
 
             if ($user) {

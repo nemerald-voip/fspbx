@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Services\AiTools\AiProviderToolCatalog;
 use App\Services\AiTools\AiProviderToolSyncService;
+use App\Models\AiAgent;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -47,6 +48,8 @@ class SyncAiProviderAgentTools implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $syncs->synchronize($this->provider, $this->providerAgentId, $this->force);
+        if (AiAgent::where('provider', $this->provider)->where('inbound_agent_id', $this->providerAgentId)->exists()) {
+            $syncs->synchronize($this->provider, $this->providerAgentId, $this->force);
+        }
     }
 }

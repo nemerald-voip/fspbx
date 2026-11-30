@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\GatewayService;
 use Illuminate\Support\Carbon;
 use libphonenumber\PhoneNumberUtil;
 use libphonenumber\PhoneNumberFormat;
@@ -72,27 +73,15 @@ class Gateways extends Model
         'register_label',
     ];
 
-    /**
-     * The booted method of the model
-     *
-     * Define all attributes here like normal code
-
-     */
-    protected static function booted()
+    protected static function booted(): void
     {
-        static::saving(function ($model) {
-            // Remove attributes before saving to database
-            // unset($model->created_at_formatted);
-            // unset($model->source_formatted);
-            // unset($model->destination_formatted);
-            // unset($model->send_notify_path);
-        });
+        static::deleted(function (Gateways $gateway) {
+            $profile = $gateway->profile ?: 'external';
+            $uuid = $gateway->getKey();
 
-        static::retrieved(function ($model) {
-
-            // $model->destroy_route = route('devices.destroy', $model);
-
-            // return $model;
+            $gateway->getConnection()->afterCommit(
+                static fn () => app(GatewayService::class)->unloadDeletedGateway($profile, $uuid)
+            );
         });
     }
 

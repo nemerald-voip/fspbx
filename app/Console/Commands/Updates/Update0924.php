@@ -7,9 +7,6 @@ use Illuminate\Support\Facades\File;
 
 class Update0924
 {
-    protected $xmlCdrFileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/xml_cdr/resources/classes/xml_cdr.php';
-    protected $xmlCdrFilePath;
-
     protected $dialplanFileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/dialplans/resources/classes/dialplan.php';
     protected $dialplanFilePath;
 
@@ -20,7 +17,6 @@ class Update0924
     public function __construct()
     {
         $this->dialplanFilePath = base_path('public/app/dialplans/resources/classes/dialplan.php');
-        $this->xmlCdrFilePath = base_path('public/app/xml_cdr/resources/classes/xml_cdr.php');
         $this->faxSendFilePath = base_path('public/app/fax_queue/resources/job/fax_send.php');
     }
 
@@ -32,10 +28,6 @@ class Update0924
     public function apply()
     {
         if (!$this->downloadAndReplaceFile($this->dialplanFileUrl, $this->dialplanFilePath, 'dialplan.php')) {
-            return false;
-        }
-
-        if (!$this->downloadAndReplaceFile($this->xmlCdrFileUrl, $this->xmlCdrFilePath, 'xml_cdr.php')) {
             return false;
         }
 

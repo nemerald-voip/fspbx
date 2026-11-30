@@ -136,6 +136,13 @@ class OutboundWebhookHistoryTest extends TestCase
         $this->assertSame('delivered', $row->status);
     }
 
+    public function test_late_webhook_completion_does_not_recreate_a_deleted_accounts_history(): void
+    {
+        DB::table('v_domains')->where('domain_uuid', self::DOMAIN)->delete();
+        $this->record(WebhookCallSucceededEvent::class);
+        $this->assertDatabaseCount('outbound_webhook_logs', 0);
+    }
+
     public function test_logging_failures_do_not_fail_webhook_delivery(): void
     {
         $this->mock(OutboundWebhookHistory::class)->shouldReceive('record')->once()->andThrow(new \RuntimeException('private-error'));

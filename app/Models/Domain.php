@@ -23,6 +23,16 @@ class Domain extends Model
     public $incrementing = false;
     protected $keyType = 'string';
 
+    public function delete()
+    {
+        // Both HTTP endpoints already use a transaction. Give direct model callers the same rollback semantics.
+        if ($this->getConnection()->transactionLevel() > 0) {
+            return parent::delete();
+        }
+
+        return $this->getConnection()->transaction(fn () => parent::delete());
+    }
+
     /**
      * The attributes that are mass assignable.
      *
@@ -274,14 +284,14 @@ class Domain extends Model
         return $this->hasMany(Contact::class, 'domain_uuid', 'domain_uuid');
     }
 
-    public function contactPhones()
+    public function phonebooks()
     {
-        return $this->hasMany(ContactPhones::class, 'domain_uuid', 'domain_uuid');
+        return $this->hasMany(Phonebook::class, 'domain_uuid', 'domain_uuid');
     }
 
-    public function contactUsers()
+    public function messageGroups()
     {
-        return $this->hasMany(ContactUsers::class, 'domain_uuid', 'domain_uuid');
+        return $this->hasMany(MessageGroup::class, 'domain_uuid', 'domain_uuid');
     }
 
     public function databaseTransactions()
@@ -460,7 +470,6 @@ class Domain extends Model
 public function cascadeRelations(): array
 {
     return [
-        'activities',
         'archiveRecordings',
         'businessHours',
         'callTranscriptionPolicies',
@@ -499,18 +508,14 @@ public function cascadeRelations(): array
 
         'devices',
         'deviceLines',
-        'deviceKeys',
-        'deviceLogs',
+        'deviceLegacyKeys',
+        'phonebooks',
         'deviceProfiles',
         'deviceProfileKeys',
         'deviceProfileSettings',
 
         'bridges',
         'callBlocks',
-
-        'callCenterQueues',
-        'callCenterAgents',
-        'CallCenterQueueAgents',
 
         'callFlows',
 
@@ -522,8 +527,6 @@ public function cascadeRelations(): array
         'conferenceUsers',
 
         'contacts',
-        'contactPhones',
-        'contactUsers',
 
         'databaseTransactions',
 
@@ -546,7 +549,6 @@ public function cascadeRelations(): array
         'groupPermissions',
         'groups',
 
-        'musicOnHold',
         'recordings',
 
         'ringGroups',
@@ -554,10 +556,10 @@ public function cascadeRelations(): array
 
         'MessageSettings',
         'Messages',
+        'messageGroups',
         'MusicStreams',
         'UserGroups',
         'UserLogs',
-        'users',
         'UserSettings',
 
         'voicemails',
@@ -566,5 +568,23 @@ public function cascadeRelations(): array
         'voicemailMessages',
     ];
 }
+
+    /** Additional feature models whose domain_uuid column denotes ownership. */
+    public function ownedFeatureModels(): array
+    {
+        return [
+            OutboundMessageWebhookEvent::class, MessageWebhookSetting::class, MessageApiRequest::class,
+            OutboundWebhookLog::class, CallWebhookSubscription::class, RingotelConversation::class,
+            OutboundFax::class, VmNotifyLog::class, VmNotifyAttempt::class, VmNotifyNotification::class,
+            VmNotifyProfileRecipient::class, VmNotifyProfile::class,
+            BasicDialerCampaignAttempt::class, BasicDialerCampaignRecipient::class, BasicDialerCampaign::class,
+            BasicDialerContact::class, BasicDialerContactList::class,
+            ScheduledAnnouncementRun::class, ScheduledAnnouncementException::class,
+            ScheduledAnnouncementEvent::class, ScheduledAnnouncementSchedule::class,
+            DynamicRoute::class, FlagOverride::class, Flag::class, PagingGroup::class, CallFlowGroup::class,
+            PinNumber::class, DeviceSettings::class, ExtensionUser::class, CustomerNote::class, TigerTmsApiLog::class,
+            AiToolInvocation::class, AiAgent::class,
+        ];
+    }
 
 }

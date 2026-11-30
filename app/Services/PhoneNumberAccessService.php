@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Spatie\QueryBuilder\AllowedFilter;
+use Spatie\QueryBuilder\AllowedSort;
+use Spatie\QueryBuilder\QueryBuilder;
 
 /** Account checks for native phone-number management; API v1 authorizes its route account. */
 class PhoneNumberAccessService
@@ -25,6 +28,47 @@ class PhoneNumberAccessService
 
         return Destinations::query()->whereNotNull('domain_uuid')
             ->when(! userCheckPermission('destination_all'), fn ($query) => $query->where('domain_uuid', $domain));
+    }
+
+    public function listingQuery(): QueryBuilder
+    {
+        return QueryBuilder::for($this->query())
+            ->allowedFilters([
+                AllowedFilter::callback('showGlobal', function (Builder $query, $value) {
+                    if (! filter_var($value, FILTER_VALIDATE_BOOLEAN)) {
+                        $query->where('domain_uuid', $this->currentDomain());
+                    }
+                })->default(false)->nullable(),
+                AllowedFilter::callback('search', function (Builder $query, $value) {
+                    $search = trim((string) $value);
+                    if ($search === '') {
+                        return;
+                    }
+
+                    if (preg_match('/[A-Za-z]/', $search)) {
+                        $query->getQuery()->where(fn ($text) => $text->whereLike('destination_number', "%{$search}%")
+                            ->orWhereLike('destination_description', "%{$search}%")
+                            ->orWhereLike('destination_actions', "%{$search}%"));
+                        return;
+                    }
+
+                    $parts = app(PhoneNumberService::class)->destinationParts($search, null, $this->currentDomain());
+                    $digits = preg_replace('/\D+/', '', $parts['destination_number']);
+                    if ($digits !== '') {
+                        $query->whereLike('destination_number', '%' . implode('%', str_split($digits)) . '%');
+                    }
+                }),
+            ])
+            ->allowedSorts([
+                'destination_number',
+                'destination_description',
+                'destination_enabled',
+                AllowedSort::callback('destination_actions', function (Builder $query, bool $descending) {
+                    $direction = $descending ? 'desc' : 'asc';
+                    $query->orderByRaw("CAST(destination_actions AS TEXT) {$direction}");
+                }),
+            ])
+            ->defaultSort('destination_number');
     }
 
     public function targetDomain(?string $requested, ?Destinations $number = null): string

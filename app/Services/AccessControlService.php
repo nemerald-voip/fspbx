@@ -111,12 +111,25 @@ class AccessControlService
         }
     }
 
-    public function removeGatewayProviderIps(Gateways $gateway): void
+    public function removeGatewayProviderIps(Gateways $gateway): bool
     {
-        $managedLists = $this->managedGatewayLists($gateway);
+        $uuid = strtolower($gateway->getKey());
+        // Display names and CIDRs are shared across accounts. Ownership is the UUID in the tag.
+        $nodes = AccessControlNode::query()->where(function ($query) use ($uuid) {
+            $query->where('node_description', 'Managed gateway:'.$uuid)
+                ->orWhere('node_description', 'like', 'Managed gateway:% ('.$uuid.')');
+        });
+        $lists = (clone $nodes)->distinct()->pluck('access_control_uuid');
+        $deleted = $nodes->delete();
+        $legacy = AccessControl::where('access_control_name', 'gateway_'.$uuid)->first();
+        if ($legacy) {
+            $legacy->nodes()->delete();
+            $legacy->delete();
+        }
+        AccessControl::whereKey($lists)->where('access_control_name', $this->gatewayListName($gateway))
+            ->whereDoesntHave('nodes')->delete();
 
-        $this->deleteProviderMirrorNodes((string) $gateway->gateway_uuid);
-        $this->deleteGatewayLists($managedLists);
+        return $deleted > 0 || $legacy !== null;
     }
 
     public function removeGatewayProviderIpsForListName(string $listName): void
@@ -279,7 +292,7 @@ class AccessControlService
     {
         FusionCache::clear('configuration:acl.conf');
 
-        $service = new FreeswitchEslService();
+        $service = app(FreeswitchEslService::class);
 
         if (!$service->isConnected()) {
             return '-ERR Could not connect to FreeSWITCH event socket.';

@@ -377,7 +377,6 @@ class ConferenceRoomController extends Controller
             'interactive_view' => userCheckPermission('conference_interactive_view'),
             'active_view' => userCheckPermission('conference_active_view'),
             'session_view' => userCheckPermission('conference_session_view'),
-            'view_all' => userCheckPermission('conference_room_view_all'),
         ];
     }
 

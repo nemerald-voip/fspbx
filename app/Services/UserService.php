@@ -121,20 +121,56 @@ class UserService
             }
 
             foreach ($users as $user) {
-                $user->user_adv_fields()->delete();
-                $user->settings()->delete();
-                $user->user_groups()->delete();
-                $user->domain_permissions()->delete();
-                $user->domain_group_permissions()->delete();
-                $user->locations()->detach();
-                $user->tokens()->delete();
-                $user->delete();
+                $this->deleteUserRecords($user);
             }
 
             return $users->pluck('user_uuid');
         });
 
         $this->sessions->invalidateByUserUuids($deleted);
+    }
+
+    public function deleteDomainUsers(Domain $domain): void
+    {
+        if (Schema::hasTable('personal_access_tokens')) {
+            $domain->tokens()->delete();
+        }
+        if (! Schema::hasTable('v_users')) {
+            return;
+        }
+        $hasSessions = Schema::hasColumn('sessions', 'user_id');
+        $hasResets = Schema::hasTable('password_resets');
+        foreach ($domain->users()->withoutEagerLoads()->lockForUpdate()->lazyById(100) as $user) {
+            if ($hasSessions) {
+                DB::table('sessions')->where('user_id', $user->getKey())->delete();
+            }
+            // The password broker keys resets by email. Preserve a surviving account's shared email.
+            if ($user->user_email && $hasResets
+                && ! User::where('user_email', $user->user_email)->whereKeyNot($user->getKey())->exists()) {
+                DB::table('password_resets')->where('email', $user->user_email)->delete();
+            }
+            $this->deleteUserRecords($user);
+        }
+        if (request()->hasSession() && auth('web')->user()?->domain_uuid === $domain->getKey()) {
+            DB::afterCommit(function () {
+                auth('web')->logoutCurrentDevice();
+                request()->session()->invalidate();
+            });
+        }
+    }
+
+    private function deleteUserRecords(User $user): void
+    {
+        $user->user_adv_fields()->delete();
+        $user->settings()->delete();
+        $user->user_groups()->delete();
+        $user->domain_permissions()->delete();
+        $user->domain_group_permissions()->delete();
+        $user->locations()->detach();
+        $user->tokens()->delete();
+        if (! $user->delete()) {
+            throw new \RuntimeException('Unable to delete the account user.');
+        }
     }
 
     private function saveChanges(User $actor, User $user, array $data): void

@@ -322,10 +322,7 @@ class GatewayController extends Controller
 
             $profiles = $gateways->pluck('profile');
 
-            $gateways->each(function (Gateways $gateway) use ($service) {
-                $service->executeGatewayCommand('stop', $gateway);
-                $gateway->delete();
-            });
+            $gateways->each->delete();
 
             $gateways->each(fn (Gateways $gateway) => $accessControlService->removeGatewayProviderIps($gateway));
 

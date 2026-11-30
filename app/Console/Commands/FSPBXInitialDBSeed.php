@@ -3,7 +3,14 @@
 namespace App\Console\Commands;
 
 use App\Services\Install\InstallSchema;
+use Database\Seeders\AccessControlSeeder;
+use Database\Seeders\ConferenceDefaultsSeeder;
+use Database\Seeders\DeviceCatalogSeeder;
+use Database\Seeders\DeviceVendorsSeeder;
+use Database\Seeders\NumberTranslationSeeder;
 use Database\Seeders\FreeswitchSettingsSeeder;
+use Database\Seeders\SipProfileDefaultsSeeder;
+use Database\Seeders\SwitchVariablesSeeder;
 use Database\Seeders\FreeswitchModulesSeeder;
 use Database\Seeders\MusicOnHoldSeeder;
 use App\Models\User;
@@ -39,6 +46,21 @@ class FSPBXInitialDBSeed extends Command
         // domain/default upgrades, without requiring a running FreeSWITCH.
         $this->info('Initializing FreeSWITCH directory settings...');
         if ($this->call('db:seed', ['--class' => FreeswitchSettingsSeeder::class, '--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
+        $this->info('Initializing FreeSWITCH SIP profiles...');
+        if ($this->call('db:seed', ['--class' => SipProfileDefaultsSeeder::class, '--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
+        $this->info('Initializing FreeSWITCH conference controls and profiles...');
+        if ($this->call('db:seed', ['--class' => ConferenceDefaultsSeeder::class, '--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
+        $this->info('Initializing number translations...');
+        if ($this->call('db:seed', ['--class' => NumberTranslationSeeder::class, '--force' => true]) !== self::SUCCESS) {
             return self::FAILURE;
         }
 
@@ -115,6 +137,14 @@ class FSPBXInitialDBSeed extends Command
 
         // Step 6: Run Upgrade Defaults
         $this->runUpgradeDefaults();
+        if ($this->call('db:seed', ['--class' => SwitchVariablesSeeder::class, '--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+        $this->info('Initializing FreeSWITCH access controls...');
+        if ($this->call('db:seed', ['--class' => AccessControlSeeder::class, '--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
         $this->info("Ensuring FS PBX install metadata...");
         $installSchema->ensureMetadata();
         $this->info("FS PBX install metadata is ready.");
@@ -176,9 +206,12 @@ class FSPBXInitialDBSeed extends Command
         $this->info("Recommended settings seeded successfully.");
 
         // Step 19: Run Device Vendor Seeder
-        $this->info("Seeding recommended settings...");
-        Artisan::call('db:seed', ['--class' => 'DeviceVendorsSeeder', '--force' => true]);
-        $this->info("Recommended settings seeded successfully.");
+        $this->info('Initializing device vendors and key functions...');
+        foreach ([DeviceCatalogSeeder::class, DeviceVendorsSeeder::class] as $seeder) {
+            if ($this->call('db:seed', ['--class' => $seeder, '--force' => true]) !== self::SUCCESS) {
+                return self::FAILURE;
+            }
+        }
 
         // Finalize storage and generated XML after all settings have been seeded.
         // Fresh setup must also work before FreeSWITCH/ESL is running.

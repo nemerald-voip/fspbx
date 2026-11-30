@@ -357,6 +357,10 @@ const agentFormHeader = computed(() => formMode.value === "create"
 
 onMounted(() => {
     getData();
+    const queueUuid = new URLSearchParams(window.location.search).get("queue_uuid");
+    if (queueUuid && permissions.queues.update) {
+        handleEditButtonClick(queueUuid);
+    }
 });
 
 const setActiveTab = (tab) => {

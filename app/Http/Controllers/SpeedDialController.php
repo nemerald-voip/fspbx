@@ -48,7 +48,7 @@ class SpeedDialController extends Controller
                     'per_page_options' => fspbx_pagination_options(),
                 ],
                 'permissions' => [
-                    'create' => userCheckPermission('contact_create'),
+                    'create' => userCheckPermission('contact_add'),
                     'update' => userCheckPermission('contact_edit'),
                     'destroy' => userCheckPermission('contact_delete'),
                     'upload' => userCheckPermission('contact_upload'),

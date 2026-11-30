@@ -346,7 +346,7 @@ const editForm = ref({
     greeting_description: "",
 });
 const formErrors = ref({});
-const filterData = ref({ search: null });
+const filterData = ref({ search: new URLSearchParams(window.location.search).get("search") });
 const sortData = ref({ name: "insert_date", order: "desc" });
 const recordingOptions = computed(() => props.recording_options ?? {
     routes: {},

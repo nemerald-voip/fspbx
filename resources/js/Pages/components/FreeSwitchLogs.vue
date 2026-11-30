@@ -191,8 +191,13 @@
         <div class="mt-4 overflow-hidden rounded-md bg-white ring-1 ring-gray-200">
             <div class="flex flex-col gap-3 border-b border-gray-200 px-4 py-3 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
                 <div v-if="!usingOpenSearch">
-                    {{ $tChoice('{1} :count matched line|[0,*] :count matched lines', meta.matched_lines || 0) }}
-                    <span v-if="meta.truncated_matches">{{ $t(', showing latest :count', { count: filterData.max_lines }) }}</span>
+                    <template v-if="meta.recent_only">
+                        {{ $t('Showing latest :count lines', { count: lines.length }) }}
+                    </template>
+                    <template v-else>
+                        {{ $tChoice('{1} :count matched line|[0,*] :count matched lines', meta.matched_lines || 0) }}
+                        <span v-if="meta.truncated_matches">{{ $t(', showing latest :count', { count: filterData.max_lines }) }}</span>
+                    </template>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
                     <div v-if="!usingOpenSearch">
@@ -430,11 +435,12 @@ const fetchData = async () => {
     } catch (error) {
         if (requestSequence !== searchRequestSequence) return
 
+        const errors = Object.values(error.response?.data?.messages || error.response?.data?.errors || {})
+            .flat()
+            .filter(Boolean)
         meta.value = {
             ...meta.value,
-            errors: Object.values(error.response?.data?.messages || error.response?.data?.errors || {})
-                .flat()
-                .filter(Boolean),
+            errors: errors.length ? errors : [trans('Unable to load FreeSWITCH logs. Please try again.')],
         }
     } finally {
         if (requestSequence !== searchRequestSequence) return

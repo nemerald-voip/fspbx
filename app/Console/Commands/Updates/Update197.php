@@ -27,12 +27,6 @@ class Update197
         'secure/index.php',
         'core/domains/domains.php',
         'core/default_settings/app_config.php',
-        'app/devices/resources/dashboard/device_keys.php',
-        'app/call_centers/resources/dashboard/call_center_agents.php',
-    ];
-
-    private const LEGACY_GRANDSTREAM_WAVE_CALLER_FILES = [
-        'app/devices/device_edit.php',
     ];
 
     private const LEGACY_GRANDSTREAM_WAVE_DIRECTORIES = [
@@ -180,10 +174,6 @@ class Update197
                 return false;
             }
 
-            if (! $this->replaceLegacyGrandstreamWaveCallerFiles()) {
-                return false;
-            }
-
             if (! $this->replaceLegacyUpgradeCliFiles()) {
                 return false;
             }
@@ -279,21 +269,6 @@ class Update197
     private function replaceLegacyDashboardCallerFiles(): bool
     {
         foreach (self::LEGACY_DASHBOARD_CALLER_FILES as $relativePath) {
-            if (! $this->downloadAndReplaceFile(
-                self::PUBLIC_REPOSITORY_RAW_URL.$relativePath,
-                public_path($relativePath),
-                $relativePath
-            )) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private function replaceLegacyGrandstreamWaveCallerFiles(): bool
-    {
-        foreach (self::LEGACY_GRANDSTREAM_WAVE_CALLER_FILES as $relativePath) {
             if (! $this->downloadAndReplaceFile(
                 self::PUBLIC_REPOSITORY_RAW_URL.$relativePath,
                 public_path($relativePath),

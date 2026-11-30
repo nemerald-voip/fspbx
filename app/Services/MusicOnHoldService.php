@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Jobs\RemoveDeletedDomainHoldMusic;
+use App\Models\Domain;
 use App\Models\DialplanDetails;
 use App\Models\Dialplans;
 use App\Models\FusionCache;
@@ -159,6 +161,37 @@ class MusicOnHoldService
         }
 
         return $deleted;
+    }
+
+    public function deleteForDomain(Domain $domain): void
+    {
+        $streams = $domain->musicOnHold()->lockForUpdate()->get();
+        if ($streams->isEmpty()) {
+            return;
+        }
+
+        $directory = $this->soundsRoot().'/music/'.$domain->domain_name;
+        $families = [];
+        foreach ($streams as $stream) {
+            $path = $this->resolvedPath($this->formPath($stream));
+            // Legacy streams may reference shared audio outside the account's generated directory.
+            if (dirname($path) === $directory && ! in_array(basename($path), ['.', '..'], true)) {
+                $families[] = basename($path);
+            }
+        }
+        $domain->musicOnHold()->delete();
+        $cleanup = new RemoveDeletedDomainHoldMusic($domain->domain_name, array_unique($families));
+        DB::afterCommit(fn () => $cleanup->runAfterCommit());
+    }
+
+    public function streamPathIsInUse(string $domainName, string $family): bool
+    {
+        $path = '$${sounds_dir}/music/'.$domainName.'/'.$family;
+        $paths = $this->pathAlternates($path);
+        foreach (self::KNOWN_RATES as $rate) {
+            $paths = array_merge($paths, $this->pathAlternates($this->ratePath($path, $rate)));
+        }
+        return MusicOnHold::whereIn('music_on_hold_path', array_merge($paths, array_map(fn ($p) => $p.'/', $paths)))->exists();
     }
 
     public function deleteFile(MusicOnHold $stream, string $fileName): bool

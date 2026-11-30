@@ -347,6 +347,10 @@ const formHeader = computed(() => {
 
 onMounted(() => {
     getData();
+    const conferenceUuid = new URLSearchParams(window.location.search).get("conference_uuid");
+    if (conferenceUuid && permissions.update) {
+        handleEditButtonClick(conferenceUuid);
+    }
 });
 
 const handleSortRequest = (column) => {

@@ -3,28 +3,10 @@
 namespace App\Console\Commands\Updates;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Artisan;
 
 class Update0969
 {
-    // FreeSWITCH scripts are now committed under resources/freeswitch_scripts
-    // and deployed through the symlink created by Update183.
-    // protected $file1 = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/switch/resources/scripts/app/voicemail/resources/functions/send_email.lua';
-    protected $file2 = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/devices/device_edit.php';
-    protected $file3 = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/devices/device_profile_edit.php';
-    protected $filePath1;
-    protected $filePath2;
-    protected $filePath3;
-
-    public function __construct()
-    {
-        // $this->filePath1 = base_path('public/app/switch/resources/scripts/app/voicemail/resources/functions/send_email.lua');
-        $this->filePath2 = base_path('public/app/devices/device_edit.php');
-        $this->filePath3 = base_path('public/app/devices/device_profile_edit.php');
-    }
-
     /**
      * Apply update steps.
      *
@@ -32,14 +14,6 @@ class Update0969
      */
     public function apply()
     {
-        // The current committed send_email.lua is deployed by Update183's symlink.
-        if (!$this->downloadAndReplaceFile($this->file2, $this->filePath2, 'device_edit.php')) {
-            return false;
-        }
-        if (!$this->downloadAndReplaceFile($this->file3, $this->filePath3, 'device_profile_edit.php')) {
-            return false;
-        }
-
         // Update email template in DB
         $this->updateEmailTemplate();
 
@@ -67,30 +41,6 @@ class Update0969
         }
 
         return $exitCode;
-    }
-
-    /**
-     * Download a file from a URL and replace the local file.
-     *
-     * @return bool
-     */
-    protected function downloadAndReplaceFile($url, $filePath, $fileName)
-    {
-        try {
-            $response = Http::get($url);
-
-            if ($response->successful()) {
-                File::put($filePath, $response->body());
-                echo "$fileName file downloaded and replaced successfully.\n";
-                return true;
-            } else {
-                echo "Error downloading $fileName. Status Code: " . $response->status() . "\n";
-                return false;
-            }
-        } catch (\Exception $e) {
-            echo "Error downloading $fileName: " . $e->getMessage() . "\n";
-            return false;
-        }
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Jobs\CallWebhooks;
 
+use App\Models\Domain;
 use App\Services\CallWebhooks\PublicWebhookUrlValidator;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\TransferStats;
@@ -11,6 +12,17 @@ use Spatie\WebhookServer\CallWebhookJob;
 class SafeCallWebhookJob extends CallWebhookJob
 {
     protected bool $unsafeDestination = false;
+
+    public function handle()
+    {
+        // A queued delivery already contains its signed payload and can outlive its subscription.
+        $domainUuid = $this->meta['domain_uuid'] ?? null;
+        if ($domainUuid && ! Domain::whereKey($domainUuid)->exists()) {
+            return;
+        }
+
+        parent::handle();
+    }
 
     protected function createRequest(array $body): Response
     {
@@ -52,7 +64,7 @@ class SafeCallWebhookJob extends CallWebhookJob
             CURLOPT_RESOLVE => ["{$host}:{$port}:{$pinnedAddress}"],
         ];
 
-        return $this->getClient()->request($this->httpVerb, $this->webhookUrl, array_merge(
+        return $this->getClient()->request(strtoupper($this->httpVerb), $this->webhookUrl, array_merge(
             $options,
             $body,
             is_null($this->proxy) ? [] : ['proxy' => $this->proxy],

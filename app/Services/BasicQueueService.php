@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\RemoveDeletedDomainQueues;
 use App\Models\CallCenterAgents;
 use App\Models\CallCenterQueueAgents;
 use App\Models\CallCenterQueues;
@@ -11,6 +12,8 @@ use App\Models\Dialplans;
 use App\Models\FusionCache;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -171,6 +174,44 @@ class BasicQueueService
 
             return $deleted;
         });
+    }
+
+    public function deleteDomainConfiguration(Domain $domain): ?RemoveDeletedDomainQueues
+    {
+        $extensions = [];
+        $agents = [];
+        // Delete model instances so Contact Center journals each change while the domain still exists.
+        foreach ([$domain->CallCenterQueueAgents(), $domain->callCenterQueues(), $domain->callCenterAgents()] as $relation) {
+            $related = $relation->getRelated();
+            if (! Schema::hasTable($related->getTable())) {
+                continue;
+            }
+            foreach ($relation->lockForUpdate()->lazyById(200, $related->getKeyName()) as $item) {
+                if (! $item->delete()) {
+                    throw new \RuntimeException('Unable to delete call center configuration for '.$domain->domain_name);
+                }
+                if ($item instanceof CallCenterQueues && filled($item->queue_extension)) {
+                    $extensions[] = $item->queue_extension;
+                } elseif ($item instanceof CallCenterAgents) {
+                    $agents[] = $item->getKey();
+                } elseif ($item instanceof CallCenterQueueAgents && filled($item->queue_name)) {
+                    // Older deletes could leave a tier after its queue row was gone.
+                    [$extension, $owner] = array_pad(explode('@', $item->queue_name, 2), 2, null);
+                    if ($extension !== '' && ($owner === $domain->domain_name || ($owner === null && ctype_digit($extension)))) {
+                        $extensions[] = $extension;
+                    }
+                }
+            }
+        }
+
+        if (! $extensions && ! $agents) {
+            return null;
+        }
+
+        $ha = app()->getProvider(\Modules\ContactCenter\Providers\ContactCenterServiceProvider::class)
+            && app(\Modules\ContactCenter\Services\Ha\HaSettings::class)->enabled();
+
+        return new RemoveDeletedDomainQueues($domain->domain_name, array_values(array_unique($extensions)), $agents, $ha);
     }
 
     private function syncTiers(CallCenterQueues $queue, array $tiers): array
@@ -512,41 +553,75 @@ class BasicQueueService
     {
         try {
             $confDir = data_get(session('switch'), 'conf.dir');
-            if (blank($confDir)) {
-                return;
+            if (filled($confDir) && is_dir($confDir.'/autoload_configs')) {
+                $this->updateCallCenterXml($confDir, fn () => $this->renderCallCenterXml());
             }
-
-            $template = collect([
-                resource_path('autoload_configs/callcenter.conf.xml.noload'),
-                resource_path('autoload_configs/callcenter.conf.xml'),
-            ])->first(fn (string $path) => is_readable($path));
-
-            if (! $template || ! is_readable($template)) {
-                return;
-            }
-
-            $contents = file_get_contents($template);
-            if ($contents === false) {
-                return;
-            }
-
-            if (str_contains($contents, '{v_queues}')) {
-                $contents = str_replace('{v_queues}', $this->queueXml(), $contents);
-                $contents = str_replace('{v_agents}', $this->agentXml(), $contents);
-                $contents = str_replace('{v_tiers}', $this->tierXml(), $contents);
-            } else {
-                $contents = $this->callCenterXml();
-            }
-
-            $target = rtrim($confDir, '/') . '/autoload_configs/callcenter.conf.xml';
-            if (! is_dir(dirname($target))) {
-                return;
-            }
-
-            file_put_contents($target, $contents);
         } catch (\Throwable $e) {
             logger('BasicQueueService callcenter XML refresh failed: ' . $e->getMessage());
         }
+    }
+
+    public function removeFromCallCenterXml(string $confDir, array $queueNames, array $agentIds): void
+    {
+        $this->updateCallCenterXml($confDir, function (string $path) use ($queueNames, $agentIds) {
+            if (! is_file($path)) {
+                return $this->renderCallCenterXml();
+            }
+
+            // Keep custom settings, includes, and installations that load queues exclusively through Lua.
+            $xml = new \DOMDocument();
+            if (! $xml->load($path, LIBXML_NONET)) {
+                throw new \RuntimeException('Unable to read callcenter.conf.xml.');
+            }
+            $xpath = new \DOMXPath($xml);
+            $changed = false;
+            foreach ($xpath->query('//queues/queue | //agents/agent | //tiers/tier') as $row) {
+                $remove = match ($row->tagName) {
+                    'queue' => in_array($row->getAttribute('name'), $queueNames, true),
+                    'agent' => in_array($row->getAttribute('name'), $agentIds, true),
+                    'tier' => in_array($row->getAttribute('queue'), $queueNames, true)
+                        || in_array($row->getAttribute('agent'), $agentIds, true),
+                };
+                if ($remove) {
+                    $row->parentNode->removeChild($row);
+                    $changed = true;
+                }
+            }
+            return $changed ? $xml->saveXML() : null;
+        });
+    }
+
+    private function updateCallCenterXml(string $confDir, callable $contents): void
+    {
+        $dir = rtrim($confDir, '/').'/autoload_configs';
+        $target = $dir.'/callcenter.conf.xml';
+        // Lock a stable inode across atomic replacements, including concurrent ordinary queue saves.
+        $lock = fopen($dir, 'r');
+        try {
+            if (! flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Unable to lock the FreeSWITCH call center configuration.');
+            }
+            $xml = $contents($target);
+            if ($xml !== null) {
+                File::replace($target, $xml, is_file($target) ? fileperms($target) & 0777 : 0644);
+            }
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    private function renderCallCenterXml(): string
+    {
+        $template = resource_path('autoload_configs/callcenter.conf.xml');
+        $contents = File::get(is_readable($template.'.noload') ? $template.'.noload' : $template);
+        if (str_contains($contents, '{v_queues}')) {
+            return str_replace(
+                ['{v_queues}', '{v_agents}', '{v_tiers}'],
+                [$this->queueXml(), $this->agentXml(), $this->tierXml()],
+                $contents
+            );
+        }
+        return $this->callCenterXml();
     }
 
     private function callCenterXml(): string

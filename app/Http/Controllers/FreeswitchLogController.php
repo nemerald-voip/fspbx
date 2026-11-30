@@ -23,6 +23,8 @@ class FreeswitchLogController extends Controller
     private const DEFAULT_CORRELATION_PADDING_MINUTES = 5;
     private const MAX_CORRELATION_PADDING_MINUTES = 60;
     private const MAX_SIP_TRACE_BLOCK_LINES = 180;
+    private const TIMESTAMP_PATTERN = '/^(?:[0-9a-fA-F-]{36}\s+)?(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)/';
+    private const SIP_TRACE_PATTERN = '\\b(?:send|recv)\\s+\\d+\\s+bytes\\s+(?:to|from)\\s+';
 
     public function externalIndex(Request $request, OpenSearchFreeswitchLogService $openSearch): JsonResponse
     {
@@ -219,7 +221,8 @@ class FreeswitchLogController extends Controller
             ],
             'meta' => [
                 'bytes_read' => $result['bytes_read'],
-                'files_searched' => $filesToSearch->pluck('basename')->values(),
+                'files_searched' => $result['files_searched'] ?? $filesToSearch->pluck('basename')->values(),
+                'recent_only' => $result['recent_only'] ?? false,
                 'log_dir' => $this->visibleLogDirectory($logDirectory),
                 'matched_lines' => $result['matched_lines'],
                 'truncated_matches' => $result['truncated_matches'],
@@ -586,7 +589,11 @@ class FreeswitchLogController extends Controller
     ): array {
         $limitBytes = min(max($sizeKb, 1), self::MAX_SIZE_KB) * 1024;
         $maxLines = min(max($maxLines, 1), self::MAX_LINES);
-        $lines = [];
+        if ($searchTerms->isEmpty() && $textSearch === '' && $level === 'all') {
+            return $this->recentLines($files, $limitBytes, $maxLines, $sort);
+        }
+
+        $lines = new \SplQueue();
         $errors = [];
         $bytesRead = 0;
         $matchedLines = 0;
@@ -594,24 +601,31 @@ class FreeswitchLogController extends Controller
 
         if ($discoverLegs && $searchTerms->isNotEmpty()) {
             $graph = new FreeswitchLogCallGraph();
+            $discoveryPattern = '~New Channel |Close Channel |Peer UUID:|Setting leg (?:progress )?timeout|(?:receiving|sending) invite |' . self::SIP_TRACE_PATTERN . '~i';
             // Discover before filtering, across rotations, so later links also
             // recover the first INVITE and all earlier messages for a leg.
             foreach ($files as $file) {
-                $entries = $this->readLogEntries($file, $limitBytes) ?? [];
-                $graph->addEntries($entries, $this->sipTraceBlocks($entries));
+                $entries = $this->readLogEntries($file, $limitBytes, $discoveryPattern, true) ?? [];
+                foreach ($this->logBlocks($entries) as $block) {
+                    $packet = $this->isSipTraceStart($block[0]['message']);
+                    $graph->addEntries($block, $packet
+                        ? array_fill(0, count($block), ['start' => 0, 'end' => count($block) - 1])
+                        : []);
+                }
             }
             $discovered = $graph->discover($searchTerms);
             $searchTerms = $searchTerms->merge($discovered['uuids'])->merge($discovered['sip_call_ids'])->unique()->values();
-            unset($entries, $graph);
+            unset($entries, $block, $graph);
         }
 
+        $filterPattern = $this->logFilterPattern($searchTerms, $textSearch, $level);
         foreach ($files as $file) {
             if (! $file['readable']) {
                 $errors[] = __(':file is not readable by the web server.', ['file' => $file['basename']]);
                 continue;
             }
 
-            $entries = $this->readLogEntries($file, $limitBytes);
+            $entries = $this->readLogEntries($file, $limitBytes, $filterPattern);
             if ($entries === null) {
                 $errors[] = __('Unable to open :file.', ['file' => $file['basename']]);
                 continue;
@@ -619,39 +633,33 @@ class FreeswitchLogController extends Controller
 
             $bytesRead += min($file['size'], $limitBytes);
 
-            $sipTraceBlocks = $this->sipTraceBlocks($entries);
-            $included = [];
+            foreach ($this->logBlocks($entries) as $block) {
+                $matches = false;
+                foreach ($block as $entry) {
+                    if ($this->matchesLine($entry['message'], $entry['level'], $searchTerms, $textSearch, $level)) {
+                        $matches = true;
+                        break;
+                    }
+                }
 
-            foreach ($entries as $index => $entry) {
-                if (! $this->matchesLine($entry['message'], $entry['level'], $searchTerms, $textSearch, $level)) {
+                if (! $matches) {
                     continue;
                 }
 
-                $block = $sipTraceBlocks[$index] ?? ['start' => $index, 'end' => $index];
-
-                for ($blockIndex = $block['start']; $blockIndex <= $block['end']; $blockIndex++) {
-                    if (! isset($entries[$blockIndex])) {
-                        continue;
-                    }
-
-                    $lineKey = $entries[$blockIndex]['line_number'];
-                    if (isset($included[$lineKey])) {
-                        continue;
-                    }
-
-                    $included[$lineKey] = true;
-                    $entries[$blockIndex]['matched_terms'] = $this->matchedTerms($entries[$blockIndex]['message'], $searchTerms);
-                    $lines[] = $entries[$blockIndex];
+                foreach ($block as $entry) {
+                    $entry['matched_terms'] = $this->matchedTerms($entry['message'], $searchTerms);
+                    $lines->enqueue($entry);
                     $matchedLines++;
 
                     if (count($lines) > $maxLines) {
-                        array_shift($lines);
+                        $lines->dequeue();
                     }
                 }
             }
         }
 
         $truncated = $matchedLines > $maxLines;
+        $lines = iterator_to_array($lines, false);
 
         if ($sort === 'desc') {
             $lines = array_reverse($lines);
@@ -667,87 +675,258 @@ class FreeswitchLogController extends Controller
         ];
     }
 
-    private function readLogEntries(array $file, int $limitBytes): ?array
+    private function recentLines(Collection $files, int $limitBytes, int $maxLines, string $sort): array
+    {
+        $lines = [];
+        $errors = [];
+        $bytesRead = 0;
+        $filesSearched = [];
+
+        // Files arrive oldest first. Read backwards and stop after one extra row
+        // establishes whether the requested display limit hides older entries.
+        foreach ($files->reverse() as $file) {
+            if (! $file['readable']) {
+                $errors[] = __(':file is not readable by the web server.', ['file' => $file['basename']]);
+                continue;
+            }
+            $handle = @fopen($file['path'], 'rb');
+            if (! $handle) {
+                $errors[] = __('Unable to open :file.', ['file' => $file['basename']]);
+                continue;
+            }
+            $filesSearched[] = $file['basename'];
+            $tailBytes = min($file['size'], $limitBytes);
+            $minimum = $file['size'] - $tailBytes;
+            $position = $file['size'];
+            $needed = $maxLines + 1 - count($lines);
+            $lineBreaks = 0;
+            try {
+                while ($position > $minimum) {
+                    $length = min(65536, $position - $minimum);
+                    $position -= $length;
+                    fseek($handle, $position);
+                    $chunk = fread($handle, $length);
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+                    $bytesRead += strlen($chunk);
+                    $parts = explode("\n", $chunk);
+                    $newlineOffset = $position + strlen($chunk) - strlen(end($parts)) - 1;
+                    for ($index = count($parts) - 2; $index >= 0; $index--) {
+                        if ($newlineOffset !== $file['size'] - 1 && ++$lineBreaks >= $needed) {
+                            // Include the delimiter: readLogEntries discards the
+                            // first partial line when starting inside a file.
+                            $tailBytes = $file['size'] - $newlineOffset;
+                            break 2;
+                        }
+                        $newlineOffset -= strlen($parts[$index]) + 1;
+                    }
+                }
+            } finally {
+                fclose($handle);
+            }
+
+            $entries = $this->readLogEntries($file, $tailBytes);
+            if ($entries === null) {
+                $errors[] = __('Unable to open :file.', ['file' => $file['basename']]);
+                continue;
+            }
+            $bytesRead += $tailBytes;
+            foreach (array_reverse(iterator_to_array($entries, false)) as $entry) {
+                $lines[] = $entry;
+                if (count($lines) > $maxLines) {
+                    break;
+                }
+            }
+            if (count($lines) > $maxLines) {
+                break;
+            }
+        }
+
+        $truncated = count($lines) > $maxLines;
+        $lines = array_slice($lines, 0, $maxLines);
+
+        return [
+            'lines' => $sort === 'asc' ? array_reverse($lines) : $lines,
+            'bytes_read' => $bytesRead,
+            'files_searched' => $filesSearched,
+            'matched_lines' => count($lines),
+            'truncated_matches' => $truncated,
+            'recent_only' => true,
+            'errors' => $errors,
+            'discovered' => ['uuids' => [], 'sip_call_ids' => []],
+        ];
+    }
+
+    private function logFilterPattern(Collection $terms, string $textSearch, string $level): ?string
+    {
+        if ($terms->isNotEmpty()) {
+            $pattern = $terms->map(fn ($term) => preg_quote((string) $term, '~'))->implode('|');
+        } elseif ($textSearch !== '') {
+            $pattern = preg_quote($textSearch, '~');
+        } elseif ($level !== 'all') {
+            $pattern = '\\[' . preg_quote($level, '~') . '\\]';
+        } else {
+            return null;
+        }
+
+        // Always keep SIP packets: their matching identifier may be in the body.
+        return '~(?:' . $pattern . ')|' . self::SIP_TRACE_PATTERN . '~i';
+    }
+
+    private function readLogEntries(array $file, int $limitBytes, ?string $filterPattern = null, bool $timestampContext = false): ?\Generator
     {
         $handle = $file['readable'] ? @fopen($file['path'], 'rb') : false;
         if (! $handle) {
             return null;
         }
 
-        $offset = max($file['size'] - $limitBytes, 0);
-        if ($offset > 0) {
-            fseek($handle, $offset);
-            fgets($handle);
-        }
+        return (function () use ($handle, $file, $limitBytes, $filterPattern, $timestampContext) {
+            try {
+                $offset = max($file['size'] - $limitBytes, 0);
+                if ($offset > 0) {
+                    fseek($handle, $offset);
+                    fgets($handle);
+                }
 
-        $entries = [];
-        // Stop at the snapshotted size even if the live log keeps growing.
-        while (ftell($handle) < $file['size'] && ($line = fgets($handle)) !== false) {
-            $line = rtrim($line, "\r\n");
-            $parsed = $this->parseLine($line);
-            $entries[] = [
-                'file' => $file['basename'],
-                'line_number' => count($entries) + 1,
-                'timestamp' => $parsed['timestamp'],
-                'level' => $parsed['level'],
-                'message' => $line,
-                'matched_terms' => [],
-            ];
-        }
-        fclose($handle);
+                $lineNumber = 0;
+                $packetLines = 0;
+                $boundaries = 0;
+                $context = null;
+                // Stop at the snapshotted size even if the live log keeps growing.
+                while (ftell($handle) < $file['size']) {
+                    $chunk = fread($handle, min(65536, $file['size'] - ftell($handle)));
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+                    while (! str_ends_with($chunk, "\n") && ftell($handle) < $file['size']) {
+                        $fragment = fgets($handle, min(65536, $file['size'] - ftell($handle) + 1));
+                        if ($fragment === false || $fragment === '') {
+                            break;
+                        }
+                        $chunk .= $fragment;
+                    }
 
-        return $entries;
+                    // Most chunks have nothing to do with the requested call. Skip
+                    // them in one regex operation instead of parsing every log row.
+                    if ($filterPattern !== null && $packetLines === 0 && ! preg_match($filterPattern, $chunk)) {
+                        $lineNumber += substr_count($chunk, "\n") + (str_ends_with($chunk, "\n") ? 0 : 1);
+                        if ($timestampContext) {
+                            $contextLines = explode("\n", $chunk);
+                            for ($index = count($contextLines) - 1; $index >= 0; $index--) {
+                                if (preg_match(self::TIMESTAMP_PATTERN, $contextLines[$index], $timestamp)) {
+                                    $context = [$timestamp[1], $lineNumber];
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    $chunkLines = explode("\n", $chunk);
+                    if (str_ends_with($chunk, "\n")) {
+                        array_pop($chunkLines);
+                    }
+                    foreach ($chunkLines as $line) {
+                        $lineNumber++;
+                        if ($filterPattern !== null && $packetLines === 0 && ! preg_match($filterPattern, $line)) {
+                            if ($timestampContext && preg_match(self::TIMESTAMP_PATTERN, $line)) {
+                                $context = [$line, $lineNumber];
+                            }
+                            continue;
+                        }
+
+                        if ($context !== null) {
+                            $parsed = $this->parseLine($context[0]);
+                            yield [
+                                'file' => $file['basename'], 'line_number' => $context[1],
+                                'timestamp' => $parsed['timestamp'], 'level' => $parsed['level'],
+                                'message' => rtrim($context[0], "\r\n"), 'matched_terms' => [],
+                            ];
+                            $context = null;
+                        }
+
+                        $line = rtrim($line, "\r\n");
+                        $parsed = $this->parseLine($line);
+                        if ($filterPattern !== null) {
+                            if ($this->isSipTraceStart($line)) {
+                                $packetLines = 1;
+                                $boundaries = 0;
+                            } elseif ($packetLines > 0) {
+                                // Emit the terminating line too so packet grouping sees its boundary.
+                                if ($packetLines > 1 && $this->isTimestampedLogLine($line)) {
+                                    $packetLines = 0;
+                                } else {
+                                    $packetLines++;
+                                    $boundaries += $this->isSipTraceBoundary($line) ? 1 : 0;
+                                    if ($boundaries >= 2 || $packetLines >= self::MAX_SIP_TRACE_BLOCK_LINES + 1) {
+                                        $packetLines = 0;
+                                    }
+                                }
+                            }
+                        }
+                        yield [
+                            'file' => $file['basename'],
+                            'line_number' => $lineNumber,
+                            'timestamp' => $parsed['timestamp'],
+                            'level' => $parsed['level'],
+                            'message' => $line,
+                            'matched_terms' => [],
+                        ];
+                    }
+                }
+                if ($context !== null) {
+                    $parsed = $this->parseLine($context[0]);
+                    yield [
+                        'file' => $file['basename'], 'line_number' => $context[1],
+                        'timestamp' => $parsed['timestamp'], 'level' => $parsed['level'],
+                        'message' => rtrim($context[0], "\r\n"), 'matched_terms' => [],
+                    ];
+                }
+            } finally {
+                fclose($handle);
+            }
+        })();
     }
 
-    private function sipTraceBlocks(array $entries): array
+    private function logBlocks(iterable $entries): \Generator
     {
-        $blocks = [];
-        $entryCount = count($entries);
+        $block = [];
+        $boundaryCount = 0;
 
-        for ($index = 0; $index < $entryCount; $index++) {
-            if (! $this->isSipTraceStart($entries[$index]['message'])) {
+        // Keep only one bounded SIP packet in memory, never the entire file.
+        foreach ($entries as $entry) {
+            $packetStart = $this->isSipTraceStart($entry['message']);
+            if ($block && ($packetStart || (count($block) > 1 && $this->isTimestampedLogLine($entry['message'])))) {
+                yield $block;
+                $block = [];
+                $boundaryCount = 0;
+            }
+
+            if (! $block && ! $packetStart) {
+                yield [$entry];
                 continue;
             }
 
-            $end = $index;
-            $boundaryCount = 0;
-            $maxEnd = min($entryCount - 1, $index + self::MAX_SIP_TRACE_BLOCK_LINES);
-
-            for ($blockIndex = $index + 1; $blockIndex <= $maxEnd; $blockIndex++) {
-                if ($this->isSipTraceStart($entries[$blockIndex]['message'])) {
-                    $end = $blockIndex - 1;
-                    break;
-                }
-
-                if ($blockIndex > $index + 1 && $boundaryCount < 2 && $this->isTimestampedLogLine($entries[$blockIndex]['message'])) {
-                    $end = $blockIndex - 1;
-                    break;
-                }
-
-                $end = $blockIndex;
-
-                if ($this->isSipTraceBoundary($entries[$blockIndex]['message'])) {
-                    $boundaryCount++;
-
-                    if ($boundaryCount >= 2) {
-                        break;
-                    }
-                }
+            $block[] = $entry;
+            if (count($block) > 1 && $this->isSipTraceBoundary($entry['message'])) {
+                $boundaryCount++;
             }
-
-            for ($blockIndex = $index; $blockIndex <= $end; $blockIndex++) {
-                $blocks[$blockIndex] = ['start' => $index, 'end' => $end];
+            if ($boundaryCount >= 2 || count($block) >= self::MAX_SIP_TRACE_BLOCK_LINES + 1) {
+                yield $block;
+                $block = [];
+                $boundaryCount = 0;
             }
-
-            $index = max($index, $end);
         }
 
-        return $blocks;
+        if ($block) {
+            yield $block;
+        }
     }
 
     private function isSipTraceStart(string $line): bool
     {
-        return (bool) preg_match('/\b(?:send|recv)\s+\d+\s+bytes\s+(?:to|from)\s+/i', $line);
+        return (bool) preg_match('~' . self::SIP_TRACE_PATTERN . '~i', $line);
     }
 
     private function isSipTraceBoundary(string $line): bool
@@ -773,7 +952,7 @@ class FreeswitchLogController extends Controller
 
     private function parseLine(string $line): array
     {
-        preg_match('/^(?:[0-9a-fA-F-]{36}\s+)?(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)/', $line, $timestampMatch);
+        preg_match(self::TIMESTAMP_PATTERN, $line, $timestampMatch);
         preg_match('/\[(DEBUG|INFO|NOTICE|WARNING|ERR|CRIT|ALERT)\]/i', $line, $levelMatch);
 
         return [

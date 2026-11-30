@@ -28,6 +28,11 @@ class OutboundWebhookHistory
         );
 
         DB::transaction(function () use ($attributes, $event) {
+            // A request already in flight can report its result after the account has been deleted.
+            if ($attributes['domain_uuid'] && ! DB::table('v_domains')->where('domain_uuid', $attributes['domain_uuid'])
+                ->sharedLock()->value('domain_uuid')) {
+                return;
+            }
             $row = OutboundWebhookLog::firstOrCreate(
                 ['delivery_key' => $attributes['delivery_key']], $attributes
             );

@@ -6,6 +6,7 @@ use App\Http\Requests\StoreBasicQueueRequest;
 use App\Models\CallCenterQueueAgents;
 use App\Models\CallCenterQueues;
 use App\Services\BasicQueueService;
+use App\Services\Install\InstallSchema;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -28,19 +29,11 @@ class BasicQueueTierTest extends TestCase
         session(['domain_uuid' => 'account-a', 'domain_name' => 'example.test', 'permissions' => [
             (object) ['permission_name' => 'contact_center_settings_edit'],
         ]]);
-        foreach ([
-            'v_domains' => ['domain_uuid', 'domain_name'],
-            'v_call_center_queues' => ['call_center_queue_uuid', 'domain_uuid', 'dialplan_uuid', 'queue_extension', 'queue_name', 'update_date', 'update_user'],
-            'v_call_center_agents' => ['call_center_agent_uuid', 'domain_uuid', 'agent_name', 'agent_id'],
-            'v_call_center_tiers' => ['call_center_tier_uuid', 'domain_uuid', 'call_center_queue_uuid', 'call_center_agent_uuid', 'agent_name', 'queue_name', 'tier_level', 'tier_position', 'insert_date', 'insert_user', 'update_date', 'update_user'],
-        ] as $name => $columns) {
-            Schema::create($name, function (Blueprint $table) use ($columns) {
-                foreach ($columns as $column) {
-                    $table->string($column)->nullable();
-                }
-                $table->primary($columns[0]);
-            });
-        }
+        app(InstallSchema::class)->ensureBasicQueuesSchema();
+        Schema::create('v_domains', function (Blueprint $table) {
+            $table->uuid('domain_uuid')->primary();
+            $table->string('domain_name');
+        });
         DB::table('v_domains')->insert(['domain_uuid' => 'account-a', 'domain_name' => 'example.test']);
         DB::table('v_call_center_queues')->insert(['call_center_queue_uuid' => self::QUEUE, 'domain_uuid' => 'account-a', 'queue_extension' => '8200']);
         DB::table('v_call_center_agents')->insert(['call_center_agent_uuid' => self::AGENT, 'domain_uuid' => 'account-a', 'agent_name' => 'Fixture Agent', 'agent_id' => '201']);
@@ -74,6 +67,7 @@ class BasicQueueTierTest extends TestCase
     public function test_basic_queue_reads_and_saves_the_actual_persisted_tiers(): void
     {
         $this->saveBasic(['tier_level' => '3', 'tier_position' => '7']);
+        app(InstallSchema::class)->ensureBasicQueuesSchema();
         $this->assertSame([3, 7], $this->basicValues());
         $result = $this->saveBasic(['tier_level' => '4', 'tier_position' => '8']);
         $this->assertTrue($result['updated']);
@@ -94,7 +88,7 @@ class BasicQueueTierTest extends TestCase
         $this->saveBasic(['tier_level' => 1, 'tier_position' => 1]);
         DB::table('v_call_center_tiers')->update(['tier_level' => '0', 'tier_position' => '0']);
         $this->assertSame([0, 0], $this->basicValues());
-        $this->assertSame('0', CallCenterQueueAgents::first()->tier_level);
+        $this->assertSame('0', (string) CallCenterQueueAgents::firstOrFail()->tier_level);
     }
 
     public function test_basic_tier_validation_accepts_only_whole_numbers_from_one_to_ten(): void

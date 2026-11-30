@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\DatabaseTransaction;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -125,6 +126,10 @@ class DatabaseTransactionController extends Controller
 
         try {
             $this->restoreTransaction($transaction, $payload);
+        } catch (AuthorizationException) {
+            return response()->json([
+                'messages' => ['error' => [__('Access denied.')]],
+            ], 403);
         } catch (\Throwable $e) {
             logger('DatabaseTransactionController@undo error: '.$e->getMessage().' at '.$e->getFile().':'.$e->getLine());
 
@@ -369,14 +374,34 @@ class DatabaseTransactionController extends Controller
 
     private function restoreTransaction(DatabaseTransaction $transaction, array $payload): void
     {
-        if (! class_exists('database')) {
-            require_once base_path('public/resources/require.php');
-        }
+        require_once public_path('resources/classes/database.php');
 
+        $connection = DB::connection();
         $database = new \database();
+        $database->db = $connection->getPdo();
+        $database->type = $connection->getDriverName();
+        $database->domain_uuid = $transaction->domain_uuid;
         $database->app_name = $transaction->app_name;
         $database->app_uuid = $transaction->app_uuid;
-        $database->save($payload);
+        $checkPermission = static function (string $permission): bool {
+            if (! userCheckPermission($permission)) {
+                throw new AuthorizationException();
+            }
+
+            return true;
+        };
+
+        try {
+            $result = $database->save($payload, true, $checkPermission, auth()->id());
+            if (($result['code'] ?? null) !== '200') {
+                throw new \RuntimeException('The transaction writer could not restore the original records.');
+            }
+        } catch (\Throwable $e) {
+            if ($database->db->inTransaction()) {
+                $database->db->rollBack();
+            }
+            throw $e;
+        }
     }
 
     private function userOptions(): array

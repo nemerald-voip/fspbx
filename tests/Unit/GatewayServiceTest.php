@@ -144,6 +144,34 @@ class GatewayServiceTest extends TestCase
         ));
     }
 
+    public function test_unloading_an_already_absent_gateway_succeeds_quietly(): void
+    {
+        $uuid = $this->gateway()->gateway_uuid;
+        $esl = Mockery::mock(FreeswitchEslService::class);
+        $esl->shouldReceive('isConnected')->once()->andReturnTrue();
+        $esl->shouldReceive('executeCommand')->once()
+            ->with("sofia profile 'external' killgw {$uuid}")->andReturn('-ERR no such gateway.');
+
+        (new TestableGatewayService([$esl]))->unloadDeletedGateway('external', $uuid);
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_failed_unload_logs_the_profile_and_deleted_gateway_for_recovery(): void
+    {
+        $uuid = $this->gateway()->gateway_uuid;
+        $esl = Mockery::mock(FreeswitchEslService::class);
+        $esl->shouldReceive('isConnected')->once()->andReturnTrue();
+        $esl->shouldReceive('executeCommand')->once()
+            ->with("sofia profile 'external' killgw {$uuid}")->andReturn('-ERR test failure');
+
+        (new TestableGatewayService([$esl]))->unloadDeletedGateway('external', $uuid);
+
+        Log::shouldHaveReceived('warning')->once()->with('Unable to unload deleted FreeSWITCH gateway.', [
+            'gateway_uuid' => $uuid, 'profile' => 'external', 'error' => '-ERR test failure',
+        ]);
+    }
+
     public function test_sync_clears_the_node_cache_and_rescans_each_profile(): void
     {
         $esl = Mockery::mock(FreeswitchEslService::class);

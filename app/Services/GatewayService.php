@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\FusionCache;
 use App\Models\Gateways;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class GatewayService
@@ -143,12 +144,7 @@ class GatewayService
                 return true;
             }
 
-            $profile = "'" . addcslashes($before['profile'], "\\'") . "'";
-            $response = $service->executeCommand(sprintf(
-                'sofia profile %s killgw %s',
-                $profile,
-                $gateway->gateway_uuid
-            ), false);
+            $response = $service->executeCommand($this->killGatewayCommand($before['profile'], $gateway->gateway_uuid), false);
 
             if (! $this->commandSucceeded($response)) {
                 logger('GatewayService: FreeSWITCH failed to remove gateway ' . $gateway->gateway_uuid . ' before rescan.');
@@ -228,7 +224,7 @@ class GatewayService
 
         $command = match ($action) {
             'start' => sprintf('sofia profile %s startgw %s', $gateway->profile ?: 'external', $gateway->gateway_uuid),
-            'stop' => sprintf('sofia profile %s killgw %s', $gateway->profile ?: 'external', $gateway->gateway_uuid),
+            'stop' => $this->killGatewayCommand($gateway->profile ?: 'external', $gateway->gateway_uuid),
             default => null,
         };
 
@@ -236,6 +232,36 @@ class GatewayService
             return null;
         }
 
+        return $this->sendGatewayCommand($command);
+    }
+
+    public function unloadDeletedGateway(string $profile, string $gatewayUuid): void
+    {
+        try {
+            $response = $this->sendGatewayCommand($this->killGatewayCommand($profile, $gatewayUuid));
+            if ($this->commandSucceeded($response) || $response === '-ERR no such gateway.') {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $response = $e->getMessage();
+        }
+
+        Log::warning('Unable to unload deleted FreeSWITCH gateway.', [
+            'gateway_uuid' => $gatewayUuid,
+            'profile' => $profile,
+            'error' => $response ?: 'No response from FreeSWITCH.',
+        ]);
+    }
+
+    private function killGatewayCommand(string $profile, string $gatewayUuid): string
+    {
+        $quotedProfile = "'" . addcslashes($profile, "\\'") . "'";
+
+        return "sofia profile {$quotedProfile} killgw {$gatewayUuid}";
+    }
+
+    private function sendGatewayCommand(string $command): string
+    {
         $service = $this->makeEslService();
 
         if (!$service->isConnected()) {
@@ -247,7 +273,7 @@ class GatewayService
 
     protected function makeEslService(): FreeswitchEslService
     {
-        return new FreeswitchEslService();
+        return app(FreeswitchEslService::class);
     }
 
     protected function clearCacheKey(string $key): bool

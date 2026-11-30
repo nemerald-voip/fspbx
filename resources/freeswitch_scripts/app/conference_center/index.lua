@@ -46,7 +46,6 @@
 --get the settings
 	session_enabled = settings:get('conference_center', 'session_enabled', 'boolean');
 	account_code_enabled = settings:get('conference_center', 'account_code_enabled', 'boolean');
-	http_protocol = settings:get('domain', 'http_protocol', 'text') or "https";
 
 --include json library
 	local json
@@ -58,11 +57,8 @@
 	api = freeswitch.API();
 
 --general functions
-	require "resources.functions.base64";
 	require "resources.functions.trim";
-	require "resources.functions.file_exists";
 	require "resources.functions.explode";
-	require "resources.functions.format_seconds";
 	require "resources.functions.mkdir";
 
 --get the session variables
@@ -75,103 +71,6 @@
 	record_ext = session:getVariable("record_ext");
 	if (not record_ext) then
 			record_ext = "wav";
-	end
-
---define a function to send email
-	function send_email(email, attachment, default_language, default_dialect)
-
-		--require the email address to send the email
-			if (string.len(email) > 2) then
-
-				--format the message length and date
-					--message_length_formatted = format_seconds(message_length);
-					--if (debug["info"]) then
-					--	freeswitch.consoleLog("notice", "[conference_center] message length: " .. message_length .. "\n");
-					--end
-					local conference_date_end = os.date("%A, %d %b %Y %I:%M %p");
-					--os.time();
-
-				--prepare the files
-					file_subject = scripts_dir.."/app/conference_center/resources/templates/"..default_language.."/"..default_dialect.."email_subject.tpl";
-					file_body = scripts_dir.."/app/conference_center/resources/templates/"..default_language.."/"..default_dialect.."/email_body.tpl";
-					if (not file_exists(file_subject)) then
-						file_subject = scripts_dir.."/app/conference_center/resources/templates/en/us/email_subject.tpl";
-						file_body = scripts_dir.."/app/conference_center/resources/templates/en/us/email_body.tpl";
-					end
-
-				--get the moderator_pin
-					local sql = "SELECT moderator_pin FROM v_conference_rooms WHERE conference_room_uuid = :conference_room_uuid";
-					local params = {conference_room_uuid = conference_room_uuid}
-					freeswitch.consoleLog("notice", "[voicemail] sql: " .. sql .. "; params:" .. json.encode(params) .. "\n");
-					dbh:query(sql, params, function(row)
-						moderator_pin = string.lower(row["moderator_pin"]);
-					end);
-
-				--get the link_address
-					link_address = http_protocol.."://"..domain_name..project_path;
-
-				--prepare the headers
-					headers = {}
-					headers["X-FusionPBX-Domain-UUID"] = domain_uuid;
-					headers["X-FusionPBX-Domain-Name"] = domain_name;
-					headers["X-FusionPBX-Call-UUID"]   = 'na';
-					headers["X-FusionPBX-Email-Type"]  = 'conference';
-
-				--remove quotes from caller id name and number
-					caller_id_name = caller_id_name:gsub("'", "&#39;");
-					caller_id_name = caller_id_name:gsub([["]], "&#34;");
-					caller_id_number = caller_id_number:gsub("'", "&#39;");
-					caller_id_number = caller_id_number:gsub([["]], "&#34;");
-
-				--prepare the subject
-					local f = io.open(file_subject, "r");
-					local subject = f:read("*all");
-					f:close();
-					subject = subject:gsub("${moderator_pin}", moderator_pin);
-					subject = subject:gsub("${conference_date_end}", conference_date_end);
-					--subject = subject:gsub("${conference_duration}", message_length_formatted);
-					subject = subject:gsub("${domain_name}", domain_name);
-					subject = subject:gsub("${link_address}", link_address);
-					subject = trim(subject);
-					subject = '=?utf-8?B?'..base64.enc(subject)..'?=';
-
-				--prepare the body
-					local f = io.open(file_body, "r");
-					local body = f:read("*all");
-					f:close();
-					body = body:gsub("${moderator_pin}", moderator_pin);
-					body = body:gsub("${conference_date_end}", conference_date_end);
-					body = body:gsub("${conference_uuid}", conference_session_uuid);
-					--body = body:gsub("${conference_duration}", message_length_formatted);
-					body = body:gsub("${domain_name}", domain_name);
-					body = body:gsub("${link_address}", link_address);
-					body = body:gsub(" ", "&nbsp;");
-					body = body:gsub("%s+", "");
-					body = body:gsub("&nbsp;", " ");
-					body = body:gsub("\n", "");
-					body = body:gsub("\n", "");
-					body = trim(body);
-
-				--send the email
-					if (string.len(attachment) > 4) then
-						send_mail(headers,
-							email,
-							email,
-							{subject, body},
-							attachment
-							);
-					else
-						send_mail(headers,
-							email,
-							email,
-							{subject, body}
-							);
-					end
-					if (debug["info"]) then
-						freeswitch.consoleLog("notice", "[voicemail] cmd: " .. email .. " " .. subject .. " " .. body .. "\n");
-					end
-			end
-
 	end
 
 --define the session hangup

@@ -16,7 +16,9 @@ class UserObserver
 
     public function deleted(User $user): void
     {
-        Cache::tags(['auth', "user:{$user->user_uuid}", 'domain_access'])->flush();
-        Cache::tags(['auth', "user:{$user->user_uuid}", 'permissions'])->flush();
+        $user->getConnection()->afterCommit(function () use ($user) {
+            Cache::tags(['auth', "user:{$user->user_uuid}", 'domain_access'])->flush();
+            Cache::tags(['auth', "user:{$user->user_uuid}", 'permissions'])->flush();
+        });
     }
 }

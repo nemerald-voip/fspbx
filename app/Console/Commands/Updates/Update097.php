@@ -7,16 +7,12 @@ use Illuminate\Support\Facades\File;
 
 class Update097
 {
-    protected $xmlCdrFileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/xml_cdr/resources/classes/xml_cdr.php';
-    protected $xmlCdrFilePath;
-
     protected $functionsFileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/resources/functions.php';
     protected $functionsFilePath;
 
 
     public function __construct()
     {
-        $this->xmlCdrFilePath = base_path('public/app/xml_cdr/resources/classes/xml_cdr.php');
         $this->functionsFilePath = base_path('public/resources/functions.php');
     }
 
@@ -27,11 +23,6 @@ class Update097
      */
     public function apply()
     {
-        // Download and replace xml_cdr.php file
-        if (!$this->downloadAndReplaceFile($this->xmlCdrFileUrl, $this->xmlCdrFilePath, 'xml_cdr.php')) {
-            return false;
-        }
-
         // Download and replace functions.php file
         if (!$this->downloadAndReplaceFile($this->functionsFileUrl, $this->functionsFilePath, 'functions.php')) {
             return false;

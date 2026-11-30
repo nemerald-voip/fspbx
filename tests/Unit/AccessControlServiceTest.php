@@ -5,9 +5,8 @@ namespace Tests\Unit;
 use App\Models\AccessControl;
 use App\Models\Gateways;
 use App\Services\AccessControlService;
-use Illuminate\Database\Schema\Blueprint;
+use App\Services\Install\InstallSchema;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -30,7 +29,7 @@ class AccessControlServiceTest extends TestCase
         DB::purge('sqlite');
         DB::reconnect('sqlite');
 
-        $this->createSchema();
+        app(InstallSchema::class)->ensureAccessControlsSchema();
     }
 
     protected function tearDown(): void
@@ -301,31 +300,5 @@ class AccessControlServiceTest extends TestCase
 
         $this->assertSame(['198.51.100.25/32'], $providers->refresh()->nodes()->pluck('node_cidr')->values()->all());
         $this->assertSame(['198.51.100.25/32'], $service->gatewayCidrs($gateway)->all());
-    }
-
-    private function createSchema(): void
-    {
-        Schema::create('v_access_controls', function (Blueprint $table) {
-            $table->string('access_control_uuid')->primary();
-            $table->string('access_control_name')->nullable();
-            $table->string('access_control_default')->nullable();
-            $table->text('access_control_description')->nullable();
-            $table->timestamp('insert_date')->nullable();
-            $table->string('insert_user')->nullable();
-            $table->timestamp('update_date')->nullable();
-            $table->string('update_user')->nullable();
-        });
-
-        Schema::create('v_access_control_nodes', function (Blueprint $table) {
-            $table->string('access_control_node_uuid')->primary();
-            $table->string('access_control_uuid')->nullable();
-            $table->string('node_type')->nullable();
-            $table->string('node_cidr')->nullable();
-            $table->text('node_description')->nullable();
-            $table->timestamp('insert_date')->nullable();
-            $table->string('insert_user')->nullable();
-            $table->timestamp('update_date')->nullable();
-            $table->string('update_user')->nullable();
-        });
     }
 }
