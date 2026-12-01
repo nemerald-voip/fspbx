@@ -278,15 +278,11 @@ exit 19
         self.assertEqual((self.root / 'installed-unit').read_text(), 'original')
 
     def test_fresh_defaults_use_separate_autoload_configs_and_include_hidden_files(self):
-        app = self.root / 'app'
+        app = self.fresh_configuration_source()
         defaults = app / 'resources/freeswitch_conf'
-        (defaults / 'autoload_configs').mkdir(parents=True)
-        (defaults / 'freeswitch.xml').write_text('<document/>')
+        (defaults / 'autoload_configs').mkdir()
         (defaults / '.keep').write_text('hidden')
         (defaults / 'autoload_configs/obsolete.xml').write_text('obsolete')
-        canonical = app / 'resources/autoload_configs'
-        canonical.mkdir(parents=True)
-        (canonical / 'modules.conf.xml').write_text('<modules><load module="mod_commands"/></modules>')
         self.run_shell('''
 FS_APP_DIR="$FIXTURE/app"
 FS_CONF_DIR="$FIXTURE/fresh"
@@ -309,6 +305,30 @@ FRESH_INSTALL=true
 fs_preflight
 ''', 1)
         self.assertFalse((self.root / 'backups').exists())
+
+    def test_fresh_preflight_reports_missing_or_empty_shipped_defaults_before_build(self):
+        app = self.fresh_configuration_source()
+        for name in ('freeswitch_conf/freeswitch.xml', 'freeswitch_conf/vars.xml', 'autoload_configs/modules.conf.xml'):
+            path = app / 'resources' / name
+            original = path.read_bytes()
+            for empty in (False, True):
+                with self.subTest(name=name, empty=empty):
+                    if empty:
+                        path.write_bytes(b'')
+                    else:
+                        path.unlink()
+                    result = self.run_shell('''
+FS_APP_DIR="$FIXTURE/app"
+FS_CONF_DIR="$FIXTURE/fresh"
+FS_BACKUP_ROOT="$FIXTURE/backups"
+FS_LOCK_PATH="$FIXTURE/lock"
+FRESH_INSTALL=true
+fs_preflight
+''', 1)
+                    self.assertIn(str(path), result.stderr)
+                    self.assertFalse((self.root / 'backups').exists())
+                    self.assertFalse((self.root / 'fresh').exists())
+                    path.write_bytes(original)
 
     def existing_source_installation(self):
         self.modules.write_text('<modules><load module="mod_commands"/></modules>')

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Models\LdapDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -160,5 +161,36 @@ class LdapDirectorySchemaMigrationTest extends TestCase
             'directory_user_uuid' => '44444444-4444-4444-8444-444444444444',
             'created_membership' => false,
         ]);
+    }
+
+    public function test_group_identifier_defaults_to_uid_and_rerunning_the_migration_preserves_a_configured_value(): void
+    {
+        (require base_path('database/migrations/2026_08_24_000001_create_ldap_directory_tables.php'))->up();
+        $values = [
+            'domain_uuid' => (string) Str::uuid(),
+            'hosts' => 'ldap.example.com',
+            'bind_username' => 'cn=reader,dc=example',
+            'ad_domain' => 'example.com',
+            'base_dn' => 'dc=example',
+        ];
+        $existing = LdapDirectory::create($values + ['name' => 'Existing directory', 'unique_identifier_attribute' => 'entryUUID']);
+        $this->assertSame('uid', $existing->fresh()->groupIdentifierAttribute());
+
+        $migration = require base_path('database/migrations/2026_12_01_000001_add_group_identifier_attribute_to_ldap_directories.php');
+        $migration->up();
+
+        $this->assertSame('uid', $existing->fresh()->group_identifier_attribute);
+        $this->assertSame('entryUUID', $existing->fresh()->unique_identifier_attribute);
+        $new = LdapDirectory::create($values + ['name' => 'New directory'])->fresh();
+        $this->assertSame('uid', $new->group_identifier_attribute);
+        $this->assertSame('objectGUID', $new->unique_identifier_attribute);
+
+        $existing->update(['group_identifier_attribute' => 'cn']);
+        $migration->up();
+        $this->assertSame('cn', $existing->fresh()->groupIdentifierAttribute());
+
+        $migration->down();
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('ldap_directories', 'group_identifier_attribute'));
     }
 }

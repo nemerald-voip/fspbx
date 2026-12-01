@@ -9,6 +9,22 @@ use Tests\TestCase;
 
 class LdapDirectorySearchBaseValidationTest extends TestCase
 {
+    public function test_clearing_the_group_identifier_saves_uid_and_omitting_it_preserves_the_saved_value(): void
+    {
+        foreach ([null, '', '   ', 'cn'] as $value) {
+            $request = StoreLdapDirectoryRequest::create('/', 'PUT', ['group_identifier_attribute' => $value]);
+            (new ReflectionMethod($request, 'prepareForValidation'))->invoke($request);
+            $rules = ['group_identifier_attribute' => $request->rules()['group_identifier_attribute']];
+            $validated = Validator::make($request->all(), $rules)->validated();
+
+            $this->assertSame($value === 'cn' ? 'cn' : 'uid', $validated['group_identifier_attribute']);
+        }
+
+        $request = StoreLdapDirectoryRequest::create('/', 'PUT');
+        (new ReflectionMethod($request, 'prepareForValidation'))->invoke($request);
+        $this->assertFalse($request->has('group_identifier_attribute'));
+    }
+
     /** @dataProvider configurations */
     public function test_search_bases_are_validated_on_the_server(array $input, array $errors): void
     {

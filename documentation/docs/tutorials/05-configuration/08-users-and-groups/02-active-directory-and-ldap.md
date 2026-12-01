@@ -100,7 +100,7 @@ The following defaults normally suit AD:
 | Tab | Setting | AD attribute or value |
 | --- | --- | --- |
 | **Operational Settings** | **Common Name attribute** | `cn` |
-| **Operational Settings** | **Unique identifier attribute** | `objectGUID` |
+| **Operational Settings** | **User identifier attribute** | `objectGUID` |
 | **User Configuration** | **User object class** | `user` |
 | **User Configuration** | **User name attribute** | `sAMAccountName` |
 | **User Configuration** | **User first name attribute** | `givenName` |
@@ -110,6 +110,7 @@ The following defaults normally suit AD:
 | **User Configuration** | **User email attribute** | `mail` |
 | **User Configuration** | **User extension Link attribute** | `ipPhone` |
 | **Group Configuration** | **Group object class** | `group` |
+| **Group Configuration** | **Group identifier attribute** | `objectGUID` |
 | **Group Configuration** | **Group members attribute** | `member` |
 
 Keep `objectGUID` as the AD unique identifier. It identifies the same object when its name or location changes. See Microsoft's [objectGUID reference](https://learn.microsoft.com/en-us/windows/win32/adschema/a-objectguid).
@@ -175,17 +176,19 @@ Leave **Base DN** blank to use independent search locations. **Both User DN and 
 
 The paths do not need a readable common parent and may belong to different naming contexts.
 
-### Cloudron search paths
+### Cloudron search paths and identifiers
 
 For Cloudron's separate user and group branches, use:
 
 | Tab | Setting | Value |
 | --- | --- | --- |
 | **Directory** | **Base DN** | Leave blank |
+| **Operational Settings** | **User identifier attribute** | `uid` |
 | **User Configuration** | **User DN** | `ou=users,dc=cloudron` |
 | **Group Configuration** | **Group DN** | `ou=groups,dc=cloudron` |
+| **Group Configuration** | **Group identifier attribute** | `cn` |
 
-This avoids requiring `dc=cloudron` itself to be readable. These are search-path settings only; configure the credentials, object filters, and attributes for the Cloudron directory as well.
+Set the credentials, object filters, and remaining attributes for your Cloudron directory.
 
 ## Other LDAP directories
 
@@ -193,7 +196,7 @@ Choose **Generic LDAP** and enter your provider's settings. The initial attribut
 
 Check these items in particular:
 
-- **Unique identifier attribute:** choose a stable attribute present on both users and groups. This setting is shared by both object types. OpenLDAP directories may provide `entryUUID`.
+- Choose a stable **User identifier attribute** and **Group identifier attribute**. OpenLDAP directories may provide `entryUUID` for both. If you change the group identifier after importing groups, groups with a new identifier need their local roles mapped again.
 - **User name attribute:** often `uid` instead of `sAMAccountName`.
 - **Object classes and filters:** replace AD-specific values such as `user`, `group`, and `objectCategory` when the provider uses different ones.
 - **Group members attribute:** use an attribute containing full user DNs, such as `member` or `uniqueMember`. Alternatively, users can supply full group DNs through their configured **User group attribute**. Bare usernames in `memberUid` are not equivalent to full DNs.
@@ -241,7 +244,7 @@ Apply these values on the remaining tabs. Settings not listed can retain their d
 | **Operational Settings** | **Create Missing Extensions** | Don't Create |
 | **Operational Settings** | **Manage groups locally** | No |
 | **Operational Settings** | **Common Name attribute** | `cn` |
-| **Operational Settings** | **Unique identifier attribute** | `entryUUID` |
+| **Operational Settings** | **User identifier attribute** | `entryUUID` |
 | **User Configuration** | **User DN** | Leave blank |
 | **User Configuration** | **User object class** | `inetOrgPerson` |
 | **User Configuration** | **User object filter** | Use the filter below. |
@@ -255,6 +258,7 @@ Apply these values on the remaining tabs. Settings not listed can retain their d
 | **Group Configuration** | **Group DN** | Leave blank |
 | **Group Configuration** | **Group object class** | `groupOfUniqueNames` |
 | **Group Configuration** | **Group object filter** | `(ou=scientists)` |
+| **Group Configuration** | **Group identifier attribute** | `entryUUID` |
 | **Group Configuration** | **Group members attribute** | `uniqueMember` |
 
 Enter this **User object filter** to select the two sample users:
@@ -293,7 +297,7 @@ This exercise checks generic LDAP connectivity, imports, group mapping, and sign
 | Cannot bind or connect | Hostname resolution, network access, port, secure connection type, service-account username/password, and certificate trust. Use a full service-account sign-in name or DN. |
 | **User DN** or **Group DN** search fails | The path must exist and be searchable by the service account. For independent complete paths, clear Base DN and supply both DNs. |
 | Connection succeeds but sync fails or imports no users | Check the user search path, object class, filter, unique identifier, and username attribute. Connection testing does not validate the full mapping. |
-| Groups are missing | Check the group search path, object class, filter, common name, and shared unique identifier attribute. |
+| Groups are missing | Check the group search path, object class, and filter. Each matching group must also have a common name and a value for **Group identifier attribute**. |
 | Users have no mapped roles | Synchronize first, check **View members**, set **Manage groups locally** to **No**, and save the mappings. Confirm membership attributes contain DNs and users are direct members. |
 | Imported user cannot sign in | Use the email saved in FS PBX with the directory password. Check the user, directory, and account are enabled, at least one local role is assigned, and verification requirements can be completed. |
 | A user is skipped because of an email or directory conflict | Resolve the reported conflict. One email cannot identify users in different accounts, and an existing user cannot be managed by two different directory connections. |

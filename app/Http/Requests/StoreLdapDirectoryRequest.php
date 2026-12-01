@@ -57,6 +57,7 @@ class StoreLdapDirectoryRequest extends FormRequest
             'group_dn' => ['required_without:base_dn', 'nullable', 'string', 'max:2000'],
             'group_object_class' => ['required', 'string', 'max:128'],
             'group_object_filter' => ['required', 'string', 'max:4000'],
+            'group_identifier_attribute' => ['sometimes', 'required', 'string', 'max:128'],
             'group_members_attribute' => ['required', 'string', 'max:128'],
         ];
     }
@@ -71,6 +72,10 @@ class StoreLdapDirectoryRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        if ($this->has('group_identifier_attribute') && ! $this->filled('group_identifier_attribute')) {
+            $this->merge(['group_identifier_attribute' => 'uid']);
+        }
+
         $this->merge([
             'enabled' => filter_var($this->input('enabled'), FILTER_VALIDATE_BOOLEAN),
             'manage_groups_locally' => filter_var($this->input('manage_groups_locally'), FILTER_VALIDATE_BOOLEAN),

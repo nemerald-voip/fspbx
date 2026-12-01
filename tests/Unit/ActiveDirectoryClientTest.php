@@ -56,6 +56,14 @@ class ActiveDirectoryClientTest extends TestCase
         $this->assertSame(['CN=Users,DC=example,DC=com'], ActiveDirectoryClient::values($entry, 'memberOf'));
     }
 
+    public function test_empty_group_identifiers_use_uid_independently_of_the_user_identifier(): void
+    {
+        foreach ([null, '', '   '] as $value) {
+            $directory = new LdapDirectory(['unique_identifier_attribute' => 'objectGUID', 'group_identifier_attribute' => $value]);
+            $this->assertSame('uid', $directory->groupIdentifierAttribute());
+        }
+    }
+
     public function test_relative_search_bases_are_resolved_under_the_base_dn(): void
     {
         $directory = new LdapDirectory([

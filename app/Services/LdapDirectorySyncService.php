@@ -129,9 +129,13 @@ class LdapDirectorySyncService
             return $coordinator->withExecution($execution, function () use ($directory, $domain, $remoteUsers, $remoteGroups, $run) {
                 // Domain deletion locks this row before revoking users. LDAP I/O happens outside this transaction.
                 Domain::whereKey($domain->getKey())->sharedLock()->firstOrFail();
+                $queriedGroupIdentifier = $directory->groupIdentifierAttribute();
                 $directory->refresh();
                 if (! $directory->enabled) {
                     throw new RuntimeException('The directory was disabled while synchronization was running.');
+                }
+                if (strcasecmp($queriedGroupIdentifier, $directory->groupIdentifierAttribute()) !== 0) {
+                    throw new RuntimeException('The group identifier attribute changed during synchronization. Run the sync again.');
                 }
                 $stats = $this->apply($directory, $domain, $remoteUsers, $remoteGroups);
                 $directory->forceFill([
@@ -180,10 +184,11 @@ class LdapDirectorySyncService
         $groupEntries = [];
         $groupsByDn = [];
         $groupsByPrimaryToken = [];
+        $groupIdentifierAttribute = $directory->groupIdentifierAttribute();
 
         foreach ($remoteGroups as $entry) {
             $externalId = ActiveDirectoryClient::externalId(
-                ActiveDirectoryClient::first($entry, $directory->unique_identifier_attribute)
+                ActiveDirectoryClient::first($entry, $groupIdentifierAttribute)
             );
             $name = ActiveDirectoryClient::first($entry, $directory->common_name_attribute);
 

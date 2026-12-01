@@ -22,6 +22,13 @@ FS_REINSTALL=false
 fs_die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 fs_info() { printf '%s\n' "$*"; }
 
+fs_check_default_configuration() {
+    local file
+    for file in freeswitch_conf/freeswitch.xml freeswitch_conf/vars.xml autoload_configs/modules.conf.xml; do
+        [[ -s "$FS_APP_DIR/resources/$file" ]] || fs_die "Missing or empty FS PBX default configuration: $FS_APP_DIR/resources/$file"
+    done
+}
+
 fs_check_existing_installation() {
     local path version
     for path in "$FS_CONF_DIR/freeswitch.xml" "$FS_CONF_DIR/vars.xml" \
@@ -83,6 +90,7 @@ fs_preflight() {
                 fs_die 'Existing FreeSWITCH configuration found. Run without --fresh-install.'
             fi
         fi
+        fs_check_default_configuration
     else
         [[ -f "$FS_CONF_DIR/freeswitch.xml" && -f "$FS_CONF_DIR/vars.xml" ]] || fs_die 'Existing configuration not found. Use --fresh-install only for a new server.'
     fi
@@ -392,7 +400,7 @@ fs_build_dependencies() {
 fs_seed_configuration() {
     [[ "$FRESH_INSTALL" == true ]] || return 0
     local source="$FS_APP_DIR/resources/freeswitch_conf" target="$FS_CONF_DIR" entry
-    [[ -f "$source/freeswitch.xml" ]] || fs_die 'FS PBX default configuration is missing.'
+    fs_check_default_configuration
     if [[ "$FS_REINSTALL" == true ]]; then
         target="$FS_BACKUP_DIR/fresh-config"
     fi

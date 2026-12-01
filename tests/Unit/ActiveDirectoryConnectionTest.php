@@ -45,6 +45,24 @@ class ActiveDirectoryConnectionTest extends TestCase
         ];
     }
 
+    public function test_searches_request_the_identifier_for_each_object_type(): void
+    {
+        $client = $this->client([
+            'base_dn' => 'dc=example',
+            'unique_identifier_attribute' => 'uid',
+            'group_identifier_attribute' => 'gidNumber',
+        ], ['bases' => ['dc=example' => ['entries' => 1]]]);
+
+        $client->users();
+        $client->groups();
+        [$users, $groups] = $this->queries();
+
+        $this->assertContains('uid', $users['attributes']);
+        $this->assertNotContains('gidNumber', $users['attributes']);
+        $this->assertContains('gidNumber', $groups['attributes']);
+        $this->assertNotContains('uid', $groups['attributes']);
+    }
+
     /** @dataProvider probeResults */
     public function test_search_probe_result_handling(int $code, int $entries, bool $success): void
     {

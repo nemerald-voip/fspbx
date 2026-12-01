@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Models\Domain;
 use App\Models\LdapDirectory;
 use App\Services\Auth\UserSessionInvalidationService;
 use App\Services\LdapDirectorySyncService;
@@ -97,6 +98,27 @@ class LdapDirectoryGroupMappingTest extends TestCase
 
         $this->assertSame(0, app(LdapDirectorySyncService::class)->applyMappedLocalGroups($directory));
         $this->assertDatabaseCount('v_user_groups', 0);
+    }
+
+    public function test_groups_with_cn_and_no_uid_are_imported_using_the_saved_group_identifier(): void
+    {
+        (require base_path('database/migrations/2026_12_01_000001_add_group_identifier_attribute_to_ldap_directories.php'))->up();
+        $directory = $this->directory(false);
+        $directory->update(['unique_identifier_attribute' => 'uid', 'group_identifier_attribute' => 'cn']);
+        $directory->refresh();
+        $remoteGroup = ['dn' => 'cn=Support,ou=groups,dc=cloudron', 'cn' => ['Support']];
+
+        $service = app(LdapDirectorySyncService::class);
+        $apply = new \ReflectionMethod($service, 'apply');
+        $syncGroups = fn () => $apply->invoke($service, $directory, new Domain(), [], [$remoteGroup]);
+
+        $this->assertSame(1, $syncGroups()['groups_seen']);
+        $group = $directory->directoryGroups()->sole();
+        $this->assertSame('support', $group->external_id);
+        $this->assertSame('uid', $directory->unique_identifier_attribute);
+
+        $this->assertSame(1, $syncGroups()['groups_seen']);
+        $this->assertTrue($group->is($directory->directoryGroups()->sole()));
     }
 
     private function directory(bool $manageGroupsLocally): LdapDirectory

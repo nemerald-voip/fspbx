@@ -118,7 +118,7 @@
                                                     :description="fieldDescriptions.common_name_attribute" :floating="false" :columns="halfColumns" />
                                                 <TextElement name="description_attribute" :label="$t('Description attribute')"
                                                     :description="fieldDescriptions.description_attribute" :floating="false" :columns="halfColumns" />
-                                                <TextElement name="unique_identifier_attribute" :label="$t('Unique identifier attribute')"
+                                                <TextElement name="unique_identifier_attribute" :label="$t('User identifier attribute')"
                                                     :description="fieldDescriptions.unique_identifier_attribute" :floating="false" :columns="halfColumns" />
                                                 <GroupElement name="operational_buttons" />
                                                 <ButtonElement name="operational_submit" :button-label="$t('Save')" :submits="true"
@@ -148,6 +148,8 @@
                                                     :description="fieldDescriptions.group_object_class" :floating="false" :columns="halfColumns" />
                                                 <TextElement name="group_object_filter" :label="$t('Group object filter')"
                                                     :description="fieldDescriptions.group_object_filter" :floating="false" :columns="halfColumns" />
+                                                <TextElement name="group_identifier_attribute" :label="$t('Group identifier attribute')"
+                                                    :description="fieldDescriptions.group_identifier_attribute" :floating="false" :columns="halfColumns" />
                                                 <TextElement name="group_members_attribute" :label="$t('Group members attribute')"
                                                     :description="fieldDescriptions.group_members_attribute" :floating="false" :columns="halfColumns" />
                                                 <GroupElement name="groups_buttons" />
@@ -278,7 +280,7 @@ const fieldDescriptions = {
     manage_groups_locally: trans('When enabled, imported directory memberships do not add or remove mapped local role memberships.'),
     common_name_attribute: trans('LDAP attribute used as the common name for imported directory objects.'),
     description_attribute: trans('LDAP attribute used as the description for imported users and groups.'),
-    unique_identifier_attribute: trans('Immutable single-value identifier used to track objects across renames. Active Directory normally uses objectGUID.'),
+    unique_identifier_attribute: trans('Attribute that identifies each user across syncs. Use objectGUID for Active Directory or uid for Cloudron.'),
     user_dn: trans('With a Base DN, enter a relative path such as OU=Users, a full path under that base, or leave blank to search the base. Without a Base DN, enter the full user search path, for example ou=users,dc=cloudron.'),
     user_object_class: trans('LDAP object class added to user searches. Active Directory normally uses user.'),
     user_object_filter: trans('LDAP filter combined with the user object class to select which user objects are synchronized.'),
@@ -299,6 +301,7 @@ const fieldDescriptions = {
     group_dn: trans('With a Base DN, enter a relative path such as OU=Groups, a full path under that base, or leave blank to search the base. Without a Base DN, enter the full group search path, for example ou=groups,dc=cloudron.'),
     group_object_class: trans('LDAP object class added to group searches. Active Directory normally uses group.'),
     group_object_filter: trans('LDAP filter combined with the group object class to select which group objects are synchronized.'),
+    group_identifier_attribute: trans('Attribute that identifies each group across syncs. Use cn for Cloudron or objectGUID for Active Directory.'),
     group_members_attribute: trans('Multi-value LDAP attribute containing the distinguished names of users and groups that belong to each group.'),
 }
 const userAttributeFields = [
@@ -317,7 +320,7 @@ const bindPasswordDescription = computed(() => [
 const directoryElements = ['directory_header', 'type', 'name', 'enabled', 'sync_interval_minutes', 'priority', 'secure_connection', 'port', 'hosts', 'bind_username', 'bind_password', 'ad_domain', 'base_dn', 'directory_buttons', 'directory_submit']
 const operationalElements = ['operational_header', 'create_missing_extensions', 'manage_groups_locally', 'common_name_attribute', 'description_attribute', 'unique_identifier_attribute', 'operational_buttons', 'operational_submit']
 const userElements = ['users_header', 'user_dn', 'user_object_class', 'user_object_filter', ...userAttributeFields.map(field => field.name), 'users_buttons', 'users_submit']
-const groupElements = ['groups_header', 'group_dn', 'group_object_class', 'group_object_filter', 'group_members_attribute', 'groups_buttons', 'groups_submit']
+const groupElements = ['groups_header', 'group_dn', 'group_object_class', 'group_object_filter', 'group_identifier_attribute', 'group_members_attribute', 'groups_buttons', 'groups_submit']
 const mappingElements = ['mappings_header', 'mappings_content']
 
 const messageBag = message => ({ server: [message] })

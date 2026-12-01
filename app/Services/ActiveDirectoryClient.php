@@ -93,7 +93,7 @@ class ActiveDirectoryClient
             $this->directory->groupSearchBase(),
             $this->combinedFilter($this->directory->group_object_filter, $this->directory->group_object_class),
             array_values(array_unique(array_filter([
-                $this->directory->unique_identifier_attribute,
+                $this->directory->groupIdentifierAttribute(),
                 $this->directory->common_name_attribute,
                 $this->directory->description_attribute,
                 $this->directory->group_members_attribute,

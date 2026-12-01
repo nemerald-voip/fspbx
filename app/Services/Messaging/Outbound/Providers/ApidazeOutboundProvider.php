@@ -54,7 +54,8 @@ class ApidazeOutboundProvider implements OutboundProviderInterface
         $payload = [
             'from' => preg_replace('/\D+/', '', (string) $message->source),
             'to' => preg_replace('/\D+/', '', (string) $message->destination),
-            'body' => $text !== '' ? $text : ' ',
+            // Apidaze rejects empty bodies; use a zero-width space for media-only MMS.
+            'body' => $text !== '' ? $text : "\u{200B}",
             'message_type' => $hasMedia ? 'MMS' : 'SMS',
             'num_retries' => 3,
             'skip_defer' => false,

@@ -55,6 +55,7 @@ class LdapDirectory extends Model
         'group_dn',
         'group_object_class',
         'group_object_filter',
+        'group_identifier_attribute',
         'group_members_attribute',
         'connection_status',
         'connection_message',
@@ -128,6 +129,13 @@ class LdapDirectory extends Model
     public function groupSearchBase(): string
     {
         return $this->relativeBase($this->group_dn);
+    }
+
+    public function groupIdentifierAttribute(): string
+    {
+        $attribute = trim((string) $this->group_identifier_attribute);
+
+        return $attribute === '' ? 'uid' : $attribute;
     }
 
     private function relativeBase(?string $relativeDn): string

@@ -386,7 +386,8 @@ class LdapDirectoryController extends Controller
             'user_title_attribute' => 'title', 'user_company_attribute' => 'company', 'user_department_attribute' => 'department',
             'user_home_phone_attribute' => 'homePhone', 'user_work_phone_attribute' => 'telephoneNumber', 'user_cell_phone_attribute' => 'mobile',
             'user_fax_attribute' => 'facsimileTelephoneNumber', 'user_extension_attribute' => 'ipPhone',
-            'group_dn' => '', 'group_object_class' => 'group', 'group_object_filter' => '(objectCategory=Group)', 'group_members_attribute' => 'member',
+            'group_dn' => '', 'group_object_class' => 'group', 'group_object_filter' => '(objectCategory=Group)',
+            'group_identifier_attribute' => 'uid', 'group_members_attribute' => 'member',
         ];
     }
 
