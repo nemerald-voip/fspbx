@@ -22,10 +22,8 @@ class Update197
 
     private const LEGACY_DASHBOARD_CALLER_FILES = [
         'fusionpbx_index.php',
-        'resources/login.php',
         'resources/check_auth.php',
         'secure/index.php',
-        'core/default_settings/app_config.php',
     ];
 
     private const LEGACY_GRANDSTREAM_WAVE_DIRECTORIES = [

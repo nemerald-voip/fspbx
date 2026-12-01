@@ -69,13 +69,13 @@
                             <p class="text-xs text-gray-500">{{ $tChoice(':count permission shown|:count permissions shown', displayedRows.length) }}</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <button v-if="displayedRows.length" type="button" class="text-xs text-gray-500 hover:text-gray-900" @click="toggleSelectAllVisible">
+                            <button v-if="selectableRows.length" type="button" class="text-xs text-gray-500 hover:text-gray-900" @click="toggleSelectAllVisible">
                                 {{ allVisibleSelected ? $t('Clear selection') : $t('Select visible') }}
                             </button>
                             <div v-if="selectedItems.length" class="flex flex-wrap items-center gap-1 rounded-md bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700">
                                 <span>{{ $t(':count selected', { count: selectedItems.length }) }}</span>
-                                <button v-if="permissions.assign" type="button" class="rounded px-1.5 py-0.5 hover:bg-indigo-100" @click="setAssignments(selectedItems, true)">{{ $t('Assign') }}</button>
-                                <button v-if="permissions.remove" type="button" class="rounded px-1.5 py-0.5 hover:bg-indigo-100" @click="setAssignments(selectedItems, false)">{{ $t('Unassign') }}</button>
+                                <button v-if="selectedToAssign.length" type="button" class="rounded px-1.5 py-0.5 hover:bg-indigo-100" @click="setAssignments(selectedToAssign, true)">{{ $t('Assign') }}</button>
+                                <button v-if="selectedToRemove.length" type="button" class="rounded px-1.5 py-0.5 hover:bg-indigo-100" @click="setAssignments(selectedToRemove, false)">{{ $t('Unassign') }}</button>
                             </div>
                         </div>
                     </header>
@@ -92,7 +92,7 @@
                                     <div class="flex items-center gap-3">
                                         <span class="text-xs text-gray-500">{{ $t(':assigned of :total', { assigned: section.assigned, total: section.rows.length }) }}</span>
                                         <button
-                                            v-if="canToggleSection"
+                                            v-if="canToggleSection(section)"
                                             type="button"
                                             role="switch"
                                             :aria-checked="section.state === 'all'"
@@ -108,7 +108,7 @@
 
                             <div class="grid grid-cols-1 gap-px bg-gray-100 md:grid-cols-2 xl:grid-cols-3">
                                 <div v-for="row in section.rows" :key="row.permission_name" class="flex items-center gap-3 bg-white px-4 py-2.5 transition hover:bg-gray-50">
-                                    <input v-model="selectedItems" type="checkbox" :value="row.permission_name" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600" />
+                                    <input v-if="canToggleRow(row)" v-model="selectedItems" type="checkbox" :value="row.permission_name" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600" />
 
                                     <div class="min-w-0 flex-1">
                                         <h4 class="truncate text-sm font-medium text-gray-900">
@@ -282,14 +282,21 @@ const sectionedRows = computed(() => {
     })
 })
 
-const canToggleSection = computed(() => Boolean(props.permissions?.assign && props.permissions?.remove))
+const canToggleSection = (section) => {
+    const rowsToChange = section.rows.filter(row => row.assigned === (section.state === 'all'))
+    return rowsToChange.length > 0 && rowsToChange.every(canToggleRow)
+}
+const selectableRows = computed(() => displayedRows.value.filter(canToggleRow))
+const selectedRows = computed(() => selectableRows.value.filter(row => selectedItems.value.includes(row.permission_name)))
+const selectedToAssign = computed(() => selectedRows.value.filter(row => !row.assigned).map(row => row.permission_name))
+const selectedToRemove = computed(() => selectedRows.value.filter(row => row.assigned).map(row => row.permission_name))
 
 const applicationLabel = (application) => application === 'Uncategorized' ? trans('Uncategorized') : application
 const selectedApplicationLabel = computed(() => selectedApplication.value ? applicationLabel(selectedApplication.value) : trans('All permissions'))
 
 const allVisibleSelected = computed(() => {
-    if (!displayedRows.value.length) return false
-    return displayedRows.value.every(row => selectedItems.value.includes(row.permission_name))
+    if (!selectableRows.value.length) return false
+    return selectableRows.value.every(row => selectedItems.value.includes(row.permission_name))
 })
 
 watch([selectedApplication, () => filterData.value.search, () => filterData.value.assignment], () => {
@@ -321,7 +328,7 @@ const handleFiltersReset = () => {
 }
 
 const toggleSelectAllVisible = () => {
-    const names = displayedRows.value.map(row => row.permission_name)
+    const names = selectableRows.value.map(row => row.permission_name)
 
     if (allVisibleSelected.value) {
         selectedItems.value = selectedItems.value.filter(permissionName => !names.includes(permissionName))
@@ -354,7 +361,7 @@ const reloadPermissions = () => {
         .catch(handleErrorResponse)
 }
 
-const canToggleRow = (row) => row.assigned ? props.permissions?.remove : props.permissions?.assign
+const canToggleRow = (row) => row.assigned ? props.permissions.remove : props.permissions.assign && row.can_grant
 
 const formatPermissionLabel = (permissionName) => {
     if (!permissionName) return '-'
@@ -382,7 +389,7 @@ const applicationBadgeClass = (value) => {
 }
 
 const toggleSection = (section) => {
-    if (!canToggleSection.value) return
+    if (!canToggleSection(section)) return
 
     const targetAssigned = section.state !== 'all'
     const items = section.rows
@@ -394,7 +401,6 @@ const toggleSection = (section) => {
 
 const sectionToggleTitle = (section) => {
     if (section.state === 'all') return trans('Unassign all in :application', { application: applicationLabel(section.application) })
-    if (section.state === 'some') return trans('Unassign all in :application (partially assigned)', { application: applicationLabel(section.application) })
     return trans('Assign all in :application', { application: applicationLabel(section.application) })
 }
 

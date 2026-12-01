@@ -2,6 +2,7 @@
 
 namespace App\Services\Install;
 
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -15,7 +16,17 @@ class BundledAppCatalog
     public function __construct()
     {
         $apps = [];
-        foreach (glob(public_path('{app,core,themes}/*/app_config.php'), GLOB_BRACE) as $path) {
+        // Older public packages can still contain catalogs now owned by FS PBX.
+        $paths = array_diff(glob(public_path('{app,core,themes}/*/app_config.php'), GLOB_BRACE), [
+            public_path('core/groups/app_config.php'),
+            public_path('core/permissions/app_config.php'),
+            public_path('core/users/app_config.php'),
+            public_path('core/user_logs/app_config.php'),
+            public_path('core/user_settings/app_config.php'),
+            public_path('core/default_settings/app_config.php'),
+            public_path('core/domain_settings/app_config.php'),
+        ]);
+        foreach ($paths as $path) {
             $x = count($apps);
             require $path;
         }
@@ -72,6 +83,7 @@ class BundledAppCatalog
 
             // A retry must preserve grants deliberately removed after the initial setup.
             $grantDefaults = DB::table('v_group_permissions')->whereNull('domain_uuid')->doesntExist();
+            app(DatabaseSeeder::class)->seedInstallUserPermissions($schema, $grantDefaults);
             foreach ($this->apps as $app) {
                 $permissions = [];
                 foreach ($app['permissions'] ?? [] as $permission) {

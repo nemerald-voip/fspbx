@@ -18,6 +18,9 @@ class InstallSchema
     public function ensureSchemas(): void
     {
         $this->ensureDomainsSchema();
+        $this->ensureSettingsSchema();
+        $this->ensureUsersSchema();
+        $this->ensureGroupsSchema();
         $this->ensureMenuSchema();
         $this->ensurePhoneNumbersSchema();
         $this->ensureExtensionsSchema();
@@ -77,6 +80,158 @@ class InstallSchema
             $table->text('domain_description')->nullable();
             $this->addAuditColumns($table);
         });
+    }
+
+    public function ensureSettingsSchema(): void
+    {
+        foreach (['default', 'domain'] as $scope) {
+            $name = "v_{$scope}_settings";
+            if (Schema::hasTable($name)) {
+                continue;
+            }
+            Schema::create($name, function (Blueprint $table) use ($scope) {
+                $prefix = $scope.'_setting_';
+                $table->uuid($prefix.'uuid')->primary();
+                if ($scope === 'domain') {
+                    $table->uuid('domain_uuid')->nullable();
+                }
+                $table->uuid('app_uuid')->nullable();
+                $table->text($prefix.'category')->nullable();
+                $table->text($prefix.'subcategory')->nullable();
+                $table->text($prefix.'name')->nullable();
+                $table->text($prefix.'value')->nullable();
+                $table->rawColumn($prefix.'order', 'numeric')->nullable();
+                $table->boolean($prefix.'enabled')->nullable();
+                $table->text($prefix.'description')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_languages')) {
+            Schema::create('v_languages', function (Blueprint $table) {
+                $table->uuid('language_uuid')->primary();
+                $table->text('language')->nullable();
+                $table->text('code')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_countries')) {
+            Schema::create('v_countries', function (Blueprint $table) {
+                $table->uuid('country_uuid')->primary();
+                $table->text('country')->nullable();
+                $table->text('iso_a2')->nullable();
+                $table->text('iso_a3')->nullable();
+                $table->rawColumn('num', 'numeric')->nullable();
+                $table->text('country_code')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+    }
+
+    public function ensureUsersSchema(): void
+    {
+        if (!Schema::hasTable('v_users')) {
+            Schema::create('v_users', function (Blueprint $table) {
+                $table->uuid('user_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->uuid('contact_uuid')->nullable();
+                $table->text('username')->nullable();
+                $table->text('password')->nullable();
+                $table->text('salt')->nullable();
+                $table->text('user_email')->nullable();
+                $table->text('user_status')->nullable();
+                $table->text('api_key')->nullable();
+                $table->text('user_totp_secret')->nullable();
+                $table->text('user_type')->nullable();
+                $table->text('user_enabled')->nullable();
+                $table->text('add_user')->nullable();
+                $table->text('add_date')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_user_groups')) {
+            Schema::create('v_user_groups', function (Blueprint $table) {
+                $table->uuid('user_group_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->text('group_name')->nullable();
+                $table->uuid('group_uuid')->nullable();
+                $table->uuid('user_uuid')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_user_settings')) {
+            Schema::create('v_user_settings', function (Blueprint $table) {
+                $table->uuid('user_setting_uuid')->primary();
+                $table->uuid('user_uuid')->nullable();
+                $table->uuid('domain_uuid')->nullable();
+                $table->text('user_setting_category')->nullable();
+                $table->text('user_setting_subcategory')->nullable();
+                $table->text('user_setting_name')->nullable();
+                $table->text('user_setting_value')->nullable();
+                $table->rawColumn('user_setting_order', 'numeric')->nullable();
+                $table->boolean('user_setting_enabled')->nullable();
+                $table->text('user_setting_description')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_user_logs')) {
+            Schema::create('v_user_logs', function (Blueprint $table) {
+                $table->uuid('user_log_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->timestampTz('timestamp')->nullable();
+                $table->uuid('user_uuid')->nullable();
+                $table->text('username')->nullable();
+                $table->string('email')->nullable();
+                $table->text('type')->nullable();
+                $table->text('result')->nullable();
+                $table->text('remote_address')->nullable();
+                $table->text('user_agent')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+    }
+
+    public function ensureGroupsSchema(): void
+    {
+        if (!Schema::hasTable('v_permissions')) {
+            Schema::create('v_permissions', function (Blueprint $table) {
+                $table->uuid('permission_uuid')->primary();
+                $table->uuid('application_uuid')->nullable();
+                $table->text('application_name')->nullable();
+                $table->text('permission_name')->nullable();
+                $table->text('permission_description')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_groups')) {
+            Schema::create('v_groups', function (Blueprint $table) {
+                $table->uuid('group_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->text('group_name')->nullable();
+                $table->text('group_protected')->nullable();
+                $table->rawColumn('group_level', 'numeric')->nullable();
+                $table->text('group_description')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_group_permissions')) {
+            Schema::create('v_group_permissions', function (Blueprint $table) {
+                $table->uuid('group_permission_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->text('permission_name')->nullable();
+                $table->text('permission_protected')->nullable();
+                $table->text('permission_assigned')->nullable();
+                $table->text('group_name')->nullable();
+                $table->uuid('group_uuid')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
     }
 
     public function ensurePhoneNumbersSchema(): void

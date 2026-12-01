@@ -7,6 +7,7 @@ use App\Models\Groups;
 use App\Models\Permissions;
 use App\Models\ProFeatures;
 use App\Models\DefaultSettings;
+use App\Services\Install\InstallSchema;
 use Illuminate\Database\Seeder;
 use App\Models\GroupPermissions;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,45 @@ use Nwidart\Modules\Facades\Module;
 
 class DatabaseSeeder extends Seeder
 {
+    public const DEFAULT_SETTINGS_APP_UUID = '2c2453c0-1bea-4475-9f44-4d969650de09';
+
+    private const APPLICATION_PERMISSIONS = [
+        self::DEFAULT_SETTINGS_APP_UUID => [
+            'name' => 'Default Settings',
+            'permissions' => [
+                'default_setting_view' => ['superadmin'],
+                'default_setting_add' => ['superadmin'],
+                'default_setting_edit' => ['superadmin'],
+                'default_setting_delete' => ['superadmin'],
+            ],
+        ],
+        'b31e723a-bf70-670c-a49b-470d2a232f71' => [
+            'name' => 'Domain Settings',
+            'permissions' => [
+                'domain_setting_view' => ['superadmin'],
+                'domain_setting_add' => ['superadmin'],
+                'domain_setting_edit' => ['superadmin'],
+                'domain_setting_delete' => ['superadmin'],
+            ],
+        ],
+        '2caf27b0-540a-43d5-bb9b-c9871a1e4f84' => [
+            'name' => 'Group Manager',
+            'permissions' => [
+                'group_view' => ['admin', 'superadmin'],
+                'group_add' => ['superadmin'],
+                'group_edit' => ['superadmin'],
+                'group_delete' => ['superadmin'],
+                'group_member_view' => ['admin', 'superadmin'],
+                'group_member_add' => ['superadmin'],
+                'group_member_delete' => ['superadmin'],
+                'group_permission_view' => ['superadmin'],
+                'group_permission_add' => ['superadmin'],
+                'group_permission_edit' => ['superadmin'],
+                'group_permission_delete' => ['superadmin'],
+            ],
+        ],
+    ];
+
     /**
      * Seed the application's database.
      *
@@ -35,9 +75,7 @@ class DatabaseSeeder extends Seeder
 
         $this->createMobileAppSettings();
 
-        $this->createPermissions();
-
-        $this->createGroupPermissions();
+        $this->seedPermissions();
 
         $this->createDefaultSettings();
         $this->updateLegacyMenuLinks();
@@ -105,7 +143,14 @@ class DatabaseSeeder extends Seeder
         }
     }
 
-    private function createPermissions()
+    public function seedPermissions(): void
+    {
+        DB::transaction(function () {
+            $this->createGroupPermissions($this->createPermissions());
+        });
+    }
+
+    private function createPermissions(): array
     {
         $permissions = [
             ['application_name' => 'Domains', 'permission_name' => 'domain_view'],
@@ -550,6 +595,13 @@ class DatabaseSeeder extends Seeder
             $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_view'];
             $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_edit'];
         }
+        foreach (self::APPLICATION_PERMISSIONS as $uuid => $app) {
+            foreach (array_keys($app['permissions']) as $name) {
+                $permissions[] = [
+                    'application_name' => $app['name'], 'application_uuid' => $uuid, 'permission_name' => $name,
+                ];
+            }
+        }
         $timestamp = date("Y-m-d H:i:s");
 
         // 1) Find which permission_names already exist (so we don't touch them)
@@ -560,6 +612,7 @@ class DatabaseSeeder extends Seeder
 
         // 2) Build ONLY the missing rows, adding the required UUID + insert_date
         $toInsert = [];
+        $hasAppUuid = Schema::hasColumn('v_permissions', 'application_uuid');
         foreach ($permissions as $p) {
             if (!in_array($p['permission_name'], $existing, true)) {
                 $toInsert[] = [
@@ -567,7 +620,7 @@ class DatabaseSeeder extends Seeder
                     'application_name' => $p['application_name'],
                     'permission_name'  => $p['permission_name'],
                     'insert_date'      => $timestamp,
-                ];
+                ] + ($hasAppUuid ? ['application_uuid' => $p['application_uuid'] ?? null] : []);
             }
         }
 
@@ -576,9 +629,10 @@ class DatabaseSeeder extends Seeder
             Permissions::insert($toInsert);
         }
 
+        return array_column($toInsert, 'permission_name');
     }
 
-    private function createGroupPermissions()
+    private function createGroupPermissions(array $newPermissions = [])
     {
         $permissionsByGroup = [
             'superadmin' => [
@@ -1287,6 +1341,15 @@ class DatabaseSeeder extends Seeder
             $permissionsByGroup['superadmin'][] = 'database_transaction_edit';
         }
 
+        // Grant newly registered permissions to their global groups. Preserve revocations on retries.
+        $newNames = array_flip($newPermissions);
+        foreach (self::APPLICATION_PERMISSIONS as $uuid => $app) {
+            $new = array_intersect_key($app['permissions'], $newNames);
+            if ($new) {
+                app(InstallSchema::class)->seedPermissions($new, $app['name'], $uuid);
+            }
+        }
+
         // Groups by name -> uuid
         $groupNames = array_keys($permissionsByGroup);
         $groups = Groups::whereIn('group_name', $groupNames)->pluck('group_uuid', 'group_name');
@@ -1335,7 +1398,9 @@ class DatabaseSeeder extends Seeder
 
         if (!empty($toInsert)) {
             GroupPermissions::insert($toInsert); // insert-only, no updates
-            Cache::tags(['permissions'])->flush();
+        }
+        if ($toInsert || $newPermissions) {
+            DB::afterCommit(fn () => Cache::tags(['permissions'])->flush());
         }
     }
 
@@ -1699,6 +1764,10 @@ class DatabaseSeeder extends Seeder
         }
 
         $links = [
+            '/core/groups/groups.php' => '/groups',
+            '/core/users/users.php' => '/users',
+            '/core/users/user_edit.php?id=user' => '/my-account',
+            '/core/user_logs/user_logs.php' => '/user-logs',
             '/core/domains/domains.php' => '/domains',
             '/app/dialplans/dialplans.php?app_uuid=c03b422e-13a8-bd1b-e42b-b6b9b4d27ce4' => '/dialplans?category=inbound',
             '/app/dialplans/dialplans.php?app_uuid=8c914ec3-9fc0-8ab5-4cda-6c9288bdc9a3' => '/dialplans?category=outbound',
@@ -1723,9 +1792,94 @@ class DatabaseSeeder extends Seeder
         }
     }
 
-    private function createDefaultSettings()
+    public function seedInstallUserPermissions(InstallSchema $schema, bool $grantPermissions): void
+    {
+        $admins = $grantPermissions ? ['admin', 'superadmin'] : [];
+        $superadmins = $grantPermissions ? ['superadmin'] : [];
+
+        $schema->seedPermissions([
+            'user_view' => $admins,
+            'user_add' => $admins,
+            'user_edit' => $admins,
+            'user_delete' => $admins,
+            'user_group_view' => $admins,
+            'user_group_edit' => $admins,
+            'user_status' => $admins,
+            'user_all' => $superadmins,
+            'api_key' => $superadmins,
+        ], 'User Manager', '112124b3-95c2-5352-7e9d-d14c0b88f207');
+        $schema->seedPermissions([
+            'user_log_view' => $superadmins,
+        ], 'User Logs', '582a13cf-7d75-4ea3-b2d9-60914352d76e');
+    }
+
+    public function createDefaultSettings(): void
     {
         $settings = [
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'unique',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'global',
+                'default_setting_enabled' => false,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'username_format',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'any',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Require a specific username format.',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'password_length',
+                'default_setting_name' => 'numeric',
+                'default_setting_value' => '12',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'The default length of characters in a user password.',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'password_number',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'true',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Set whether to require at least one number in user passwords.',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'password_lowercase',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'true',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Set whether to require at least one lowercase letter in user passwords.',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'password_uppercase',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'true',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Set whether to require at least one uppercase letter in user passwords.',
+            ],
+            [
+                'default_setting_category' => 'users',
+                'default_setting_subcategory' => 'password_special',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'false',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Set whether to require at least one special character in user passwords.',
+            ],
+            [
+                'default_setting_category' => 'limit',
+                'default_setting_subcategory' => 'users',
+                'default_setting_name' => 'numeric',
+                'default_setting_value' => '3',
+                'default_setting_enabled' => false,
+                'default_setting_description' => '',
+            ],
             [
                 'default_setting_category' => 'limit',
                 'default_setting_subcategory' => 'destinations',

@@ -11,8 +11,8 @@ use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Schema;
 use App\Services\Auth\UserSessionInvalidationService;
+use App\Services\Auth\GroupManagementAccess;
 use App\Http\Requests\CreatePermissionGroupRequest;
 use App\Http\Requests\UpdatePermissionGroupRequest;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -21,13 +21,7 @@ use Spatie\QueryBuilder\QueryBuilder;
 class GroupsController extends Controller
 {
 
-    public $model;
     protected $viewName = 'Groups';
-
-    public function __construct()
-    {
-        $this->model = new Groups();
-    }
 
     /**
      * Display a listing of the resource.
@@ -65,6 +59,7 @@ class GroupsController extends Controller
                     'update' => userCheckPermission('group_edit'),
                     'destroy' => userCheckPermission('group_delete'),
                     'members' => userCheckPermission('group_member_view'),
+                    'view_permissions' => userCheckPermission('group_permission_view'),
                     'domain_groups_view' => userCheckPermission('domain_groups_list_view'),
                 ],
             ]
@@ -81,6 +76,7 @@ class GroupsController extends Controller
             abort(404);
         }
 
+        $canManage = GroupManagementAccess::current()->canManage($group);
         return Inertia::render('GroupPermissions', [
             'group' => [
                 'group_uuid' => $group->group_uuid,
@@ -98,8 +94,8 @@ class GroupsController extends Controller
                 'members_delete' => route('groups.members.delete', ['group' => '__group_uuid__']),
             ],
             'permissions' => [
-                'assign' => userCheckPermission('group_permission_add') || userCheckPermission('group_permission_edit'),
-                'remove' => userCheckPermission('group_permission_delete') || userCheckPermission('group_permission_edit'),
+                'assign' => $canManage && (userCheckPermission('group_permission_add') || userCheckPermission('group_permission_edit')),
+                'remove' => $canManage && (userCheckPermission('group_permission_delete') || userCheckPermission('group_permission_edit')),
                 'reload' => userCheckPermission('group_permission_view'),
                 'members' => userCheckPermission('group_member_view'),
             ],
@@ -116,10 +112,16 @@ class GroupsController extends Controller
             return response()->json(['messages' => ['error' => [__('Group not found.')]]], 404);
         }
 
+        $access = GroupManagementAccess::current();
         $rows = DB::table('v_permissions as permissions')
-            ->leftJoin('v_group_permissions as group_permissions', function ($join) use ($group) {
+            ->whereNotNull('permissions.permission_name')
+            ->leftJoin('v_group_permissions as group_permissions', function ($join) use ($group, $access) {
                 $join->on('permissions.permission_name', '=', 'group_permissions.permission_name')
                     ->where('group_permissions.group_uuid', '=', $group->group_uuid);
+                if (!$access->superadmin) {
+                    $join->where(fn ($scope) => $scope->whereNull('group_permissions.domain_uuid')
+                        ->orWhere('group_permissions.domain_uuid', $access->domainUuid));
+                }
             })
             ->select([
                 'permissions.permission_uuid',
@@ -133,7 +135,7 @@ class GroupsController extends Controller
             ->orderBy('permissions.permission_name')
             ->get()
             ->groupBy('permission_name')
-            ->map(function ($permissionRows) {
+            ->map(function ($permissionRows) use ($access) {
                 $row = $permissionRows->first();
                 $assignedRow = $permissionRows->firstWhere('permission_assigned', 'true');
 
@@ -143,6 +145,7 @@ class GroupsController extends Controller
                     'permission_name' => $row->permission_name,
                     'group_permission_uuid' => $assignedRow?->group_permission_uuid ?? $row->group_permission_uuid,
                     'assigned' => $assignedRow !== null,
+                    'can_grant' => $access->canGrant($row->permission_name),
                 ];
             })
             ->values();
@@ -166,43 +169,39 @@ class GroupsController extends Controller
             return response()->json(['messages' => ['error' => [__('Access denied.')]]], 403);
         }
 
-        $permissionNames = collect($request->input('items', []))
-            ->filter(fn ($permissionName) => is_string($permissionName) && $permissionName !== '')
-            ->unique()
-            ->values();
+        $access = GroupManagementAccess::current();
+        abort_unless($access->canManage($group), 403);
+        $validated = $request->validate([
+            'assigned' => ['required', 'boolean'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*' => ['required', 'string'],
+        ]);
+        $permissionNames = collect($validated['items'])->unique()->values();
 
-        if ($permissionNames->isEmpty()) {
-            return response()->json(['messages' => ['error' => [__('Select at least one permission.')]]], 422);
-        }
-
+        abort_if($assigned && $permissionNames->contains(fn ($name) => !$access->canGrant($name)), 403);
         $validPermissionNames = DB::table('v_permissions')
             ->whereIn('permission_name', $permissionNames)
+            ->distinct()
             ->pluck('permission_name');
 
         if ($validPermissionNames->count() !== $permissionNames->count()) {
             return response()->json(['messages' => ['error' => [__('One or more permissions are invalid.')]]], 422);
         }
 
-        $affectedUserUuids = UserGroup::query()
-            ->where('group_uuid', $group->group_uuid)
-            ->when($group->domain_uuid, fn ($query) => $query->where('domain_uuid', $group->domain_uuid))
-            ->pluck('user_uuid');
-
-        DB::transaction(function () use ($assigned, $group, $validPermissionNames) {
+        $affectedUserUuids = DB::transaction(function () use ($assigned, $group, $validPermissionNames, $access) {
+            $group = Groups::lockForUpdate()->findOrFail($group->group_uuid);
+            abort_unless($access->canManage($group), 403);
+            $members = $group->user_groups()->pluck('user_uuid');
+            $grants = $group->permissions()->whereIn('permission_name', $validPermissionNames);
+            if (!$access->superadmin) {
+                $grants->where(fn ($scope) => $scope->whereNull('domain_uuid')->orWhere('domain_uuid', $access->domainUuid));
+            }
             if (!$assigned) {
-                GroupPermissions::query()
-                    ->where('group_uuid', $group->group_uuid)
-                    ->whereIn('permission_name', $validPermissionNames)
-                    ->delete();
-
-                return;
+                $grants->delete();
+                return $members;
             }
 
-            $existingPermissions = GroupPermissions::query()
-                ->where('group_uuid', $group->group_uuid)
-                ->whereIn('permission_name', $validPermissionNames)
-                ->get()
-                ->keyBy('permission_name');
+            $existingPermissions = $grants->get()->keyBy('permission_name');
 
             $now = date('Y-m-d H:i:s');
             $newRows = [];
@@ -214,6 +213,7 @@ class GroupsController extends Controller
                     $existing->forceFill([
                         'group_name' => $group->group_name,
                         'permission_assigned' => 'true',
+                        'domain_uuid' => $group->domain_uuid ?? $existing->domain_uuid,
                     ])->save();
 
                     continue;
@@ -223,6 +223,7 @@ class GroupsController extends Controller
                     'group_permission_uuid' => (string) Str::uuid(),
                     'group_uuid' => $group->group_uuid,
                     'group_name' => $group->group_name,
+                    'domain_uuid' => $group->domain_uuid,
                     'permission_name' => $permissionName,
                     'permission_protected' => 'false',
                     'permission_assigned' => 'true',
@@ -233,6 +234,7 @@ class GroupsController extends Controller
             if ($newRows !== []) {
                 GroupPermissions::query()->insert($newRows);
             }
+            return $members;
         });
 
         app(UserSessionInvalidationService::class)->invalidateByUserUuids($affectedUserUuids);
@@ -300,6 +302,8 @@ class GroupsController extends Controller
             return response()->json(['messages' => ['error' => [__('Group not found.')]]], 404);
         }
 
+        $access = GroupManagementAccess::current();
+        $canAdd = userCheckPermission('group_member_add') && $access->canDelegateRole($group);
         $members = $this->groupMembersQuery($group)
             ->get()
             ->map(fn ($member) => [
@@ -319,10 +323,10 @@ class GroupsController extends Controller
                 'group_description' => $group->group_description,
             ],
             'members' => $members,
-            'available_users' => $this->availableUsersForGroup($group),
+            'available_users' => $canAdd ? $this->availableUsersForGroup($group) : [],
             'permissions' => [
-                'add' => userCheckPermission('group_member_add'),
-                'delete' => userCheckPermission('group_member_delete'),
+                'add' => $canAdd,
+                'delete' => userCheckPermission('group_member_delete') && $access->canUseRole($group),
                 'show_domain' => userCheckPermission('user_all'),
             ],
         ]);
@@ -342,33 +346,23 @@ class GroupsController extends Controller
             'user_uuid' => ['required', 'uuid'],
         ]);
 
-        $memberDomainUuid = $this->memberDomainUuid($group);
-        $user = DB::table('v_users')
-            ->where('user_uuid', $validated['user_uuid'])
-            ->where('domain_uuid', $memberDomainUuid)
-            ->first(['user_uuid']);
+        $access = GroupManagementAccess::current();
 
-        if (!$user) {
-            return response()->json(['messages' => ['error' => [__('User not found.')]]], 404);
-        }
-
-        $exists = UserGroup::query()
-            ->where('group_uuid', $group->group_uuid)
-            ->where('user_uuid', $validated['user_uuid'])
-            ->where('domain_uuid', $memberDomainUuid)
-            ->exists();
-
-        if ($exists) {
+        $membership = DB::transaction(function () use ($group, $validated, $access) {
+            $group = Groups::lockForUpdate()->findOrFail($group->group_uuid);
+            abort_unless($access->canDelegateRole($group), 403);
+            $memberDomainUuid = $this->memberDomainUuid($group);
+            abort_unless(DB::table('v_users')->where('user_uuid', $validated['user_uuid'])
+                ->where('domain_uuid', $memberDomainUuid)->exists(), 404, __('User not found.'));
+            return UserGroup::firstOrCreate([
+                'domain_uuid' => $memberDomainUuid,
+                'group_uuid' => $group->group_uuid,
+                'user_uuid' => $validated['user_uuid'],
+            ], ['group_name' => $group->group_name]);
+        });
+        if (!$membership->wasRecentlyCreated) {
             return response()->json(['messages' => ['error' => [__('User is already a member.')]]], 422);
         }
-
-        UserGroup::create([
-            'user_group_uuid' => (string) Str::uuid(),
-            'domain_uuid' => $memberDomainUuid,
-            'group_uuid' => $group->group_uuid,
-            'group_name' => $group->group_name,
-            'user_uuid' => $validated['user_uuid'],
-        ]);
 
         app(UserSessionInvalidationService::class)->invalidateByUserUuids([$validated['user_uuid']]);
 
@@ -393,21 +387,22 @@ class GroupsController extends Controller
             'items.*' => ['required', 'uuid'],
         ]);
 
-        $memberQuery = UserGroup::query()
-            ->where('group_uuid', $group->group_uuid)
-            ->whereIn('user_group_uuid', $validated['items'])
-            ->when($group->domain_uuid, fn ($query) => $query->where('domain_uuid', $group->domain_uuid))
-            ->when(!userCheckPermission('user_all'), fn ($query) => $query->where('domain_uuid', session('domain_uuid')));
-
-        $affectedUserUuids = (clone $memberQuery)->pluck('user_uuid');
-        $deleted = $memberQuery->delete();
-
-        if ($deleted > 0) {
-            app(UserSessionInvalidationService::class)->invalidateByUserUuids($affectedUserUuids);
-        }
+        $access = GroupManagementAccess::current();
+        $affectedUserUuids = DB::transaction(function () use ($group, $validated, $access) {
+            $group = Groups::lockForUpdate()->findOrFail($group->group_uuid);
+            abort_unless($access->canUseRole($group), 403);
+            $members = $group->user_groups()->whereIn('user_group_uuid', $validated['items']);
+            if ($group->domain_uuid || !$access->superadmin || !userCheckPermission('user_all')) {
+                $members->where('domain_uuid', $access->domainUuid);
+            }
+            $users = (clone $members)->pluck('user_uuid');
+            $members->delete();
+            return $users;
+        });
+        app(UserSessionInvalidationService::class)->invalidateByUserUuids($affectedUserUuids);
 
         return response()->json([
-            'messages' => ['success' => [trans_choice(':count member removed.|:count members removed.', $deleted)]],
+            'messages' => ['success' => [trans_choice(':count member removed.|:count members removed.', $affectedUserUuids->count())]],
             'member_count' => $this->groupMemberCount($group),
         ]);
     }
@@ -417,6 +412,8 @@ class GroupsController extends Controller
      */
     public function getData(Request $request)
     {
+        abort_unless(userCheckPermission('group_view'), 403);
+        $access = GroupManagementAccess::current();
         return $this->scopedGroups($request)
             ->select([
                 'group_uuid',
@@ -425,6 +422,9 @@ class GroupsController extends Controller
                 'group_level',
                 'group_description',
             ])
+            ->when(!$access->superadmin && userCheckPermission('group_add'), fn ($query) => $query->withExists([
+                'permissions as has_restricted_grants' => fn ($grants) => $access->permissionsOutsideAuthority($grants, cloning: true),
+            ]))
             ->withCount([
                 'permissions',
                 'user_groups' => function ($query) {
@@ -441,7 +441,13 @@ class GroupsController extends Controller
                 'user_groups_count',
             ])
             ->defaultSort('group_name')
-            ->paginate(fspbx_pagination_per_page($request));
+            ->paginate(fspbx_pagination_per_page($request))
+            ->through(function ($group) use ($access) {
+                $group->can_manage = $access->canManage($group);
+                $group->can_clone = $access->canUseRole($group) && !$group->has_restricted_grants;
+                $group->makeHidden('has_restricted_grants');
+                return $group;
+            });
     }
 
     private function scopedGroups(Request $request): QueryBuilder
@@ -469,91 +475,49 @@ class GroupsController extends Controller
 
     private function canAccessGroup(Groups $group): bool
     {
-        return $group->domain_uuid === session('domain_uuid') || $group->domain_uuid === null;
+        $domainUuid = session('domain_uuid');
+        return $domainUuid && ($group->domain_uuid === $domainUuid || $group->domain_uuid === null);
     }
 
 
-    public function getItemOptions()
+    public function getItemOptions(Request $request)
     {
-        try {
-
-            $item_uuid = request('item_uuid'); // Retrieve item_uuid from the request
-
-            // Check if item_uuid exists to find an existing model
-            if ($item_uuid) {
-                // Find existing item by item_uuid
-                $item = $this->model::where($this->model->getKeyName(), $item_uuid)
-                    ->first();
-
-                // If a model exists, use it; otherwise, create a new one
-                if (!$item) {
-                    throw new \Exception(__("Failed to fetch item details. Item not found"));
-                }
-
-
-                // Define the update route
-                $updateRoute = route('groups.update', ['group' => $item_uuid]);
-            } else {
-                // Create a new model if item_uuid is not provided
-                $item = $this->model;
-
-                $storeRoute  = route('groups.store');
-            }
-
-            // $permissions = $this->getUserPermissions();
-
-            $domains = Domain::where('domain_enabled', 'true')
-                ->select('domain_uuid', 'domain_name', 'domain_description')
-                ->orderBy('domain_description')
-                ->get()
-                ->map(function ($domain) {
-                    return [
-                        'value' => $domain->domain_uuid,
-                        'label' => $domain->domain_description,
-                    ];
-                })
-                ->prepend([
-                    'value' => '',
-                    'label' => __('Global'),
-                ])
-                ->toArray();
-
-            $group_levels = [];
-            for ($i = 10; $i <= 70; $i += 10) {
-                $group_levels[] = [
-                    'value' => (string)$i,
-                    'label' => (string)$i,
-                ];
-            }
-
-
-            $routes = [
-                'store_route' => $storeRoute ?? null,
-                'update_route' => $updateRoute ?? null,
-            ];
-
-            // Construct the itemOptions object
-            $itemOptions = [
-                'item' => $item,
-                'routes' => $routes,
-                'domains' => $domains,
-                'group_levels' => $group_levels,
-                // Define options for other fields as needed
-            ];
-            // logger($itemOptions);
-
-            return $itemOptions;
-        } catch (\Exception $e) {
-            // Log the error message
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            // report($e);
-
-            // Handle any other exception that may occur
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Failed to fetch item details')]]
-            ], 500);  // 500 Internal Server Error for any other errors
+        $editing = $request->filled('item_uuid');
+        abort_unless(userCheckPermission($editing ? 'group_edit' : 'group_add'), 403);
+        $request->validate(['item_uuid' => ['nullable', 'uuid']]);
+        $access = GroupManagementAccess::current();
+        if ($editing) {
+            $item = Groups::findOrFail($request->input('item_uuid'));
+            abort_unless($this->canAccessGroup($item), 404);
+            abort_unless($access->canManage($item), 403);
+        } else {
+            $item = new Groups(['domain_uuid' => $access->superadmin ? null : $access->domainUuid]);
         }
+
+        $domains = Domain::where('domain_enabled', 'true')
+            ->when(!$access->superadmin, fn ($query) => $query->where('domain_uuid', $access->domainUuid))
+            ->orderBy('domain_description')
+            ->get(['domain_uuid', 'domain_name', 'domain_description'])
+            ->map(fn ($domain) => ['value' => $domain->domain_uuid, 'label' => $domain->domain_description ?: $domain->domain_name]);
+        if ($access->superadmin) {
+            $domains->prepend(['value' => '', 'label' => __('Global')]);
+        }
+
+        $levels = [];
+        $maxLevel = $access->superadmin ? 70 : min(70, $access->level);
+        for ($level = 10; $level <= $maxLevel; $level += 10) {
+            $levels[] = ['value' => (string) $level, 'label' => (string) $level];
+        }
+
+        return [
+            'item' => $item,
+            'routes' => [
+                'store_route' => $editing ? null : route('groups.store'),
+                'update_route' => $editing ? route('groups.update', $item) : null,
+            ],
+            'domains' => $domains,
+            'group_levels' => $levels,
+        ];
     }
 
     /**
@@ -565,12 +529,14 @@ class GroupsController extends Controller
     public function store(CreatePermissionGroupRequest $request)
     {
         $validated = $request->validated();
+        $access = GroupManagementAccess::current();
+        $access->authorizeAttributes($validated);
 
         try {
             DB::beginTransaction();
 
             $groupManager = Groups::create(array_merge($validated, [
-                'domain_uuid' => $validated['domain_uuid'] ?? null,
+                'domain_uuid' => $validated['domain_uuid'] ?? ($access->superadmin ? null : $access->domainUuid),
                 'group_uuid'  => Str::uuid(),
                 'group_protected' => 'false',
             ]));
@@ -606,31 +572,30 @@ class GroupsController extends Controller
     public function update(UpdatePermissionGroupRequest $request, Groups $group)
     {
         $data = $request->validated();
-
-        try {
-            DB::beginTransaction();
-
+        $access = GroupManagementAccess::current();
+        $members = DB::transaction(function () use ($group, $data, $access) {
+            $group = Groups::lockForUpdate()->findOrFail($group->group_uuid);
+            abort_unless($this->canAccessGroup($group), 404);
+            $access->authorizeAttributes($data, $group);
+            $oldDomain = $group->domain_uuid;
             $group->update($data);
+            if ($group->wasChanged('group_name')) {
+                $group->user_groups()->update(['group_name' => $group->group_name]);
+                $group->permissions()->update(['group_name' => $group->group_name]);
+            }
+            if ($group->wasChanged('domain_uuid')) {
+                $group->permissions()->where(fn ($query) => $query->whereNull('domain_uuid')->orWhere('domain_uuid', $oldDomain))
+                    ->update(['domain_uuid' => $group->domain_uuid]);
+            }
+            return $group->wasChanged(['group_name', 'group_level', 'domain_uuid'])
+                ? $group->user_groups()->pluck('user_uuid') : [];
+        });
+        app(UserSessionInvalidationService::class)->invalidateByUserUuids($members);
 
-            DB::commit();
-
-            return response()->json([
-                'messages'      => ['success' => [__('Group updated')]],
-                'group_uuid'    => $group->group_uuid,
-            ]);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            logger(
-                'GroupManager update error: '
-                    . $e->getMessage()
-                    . ' at ' . $e->getFile()
-                    . ':' . $e->getLine()
-            );
-
-            return response()->json([
-                'messages' => ['error' => [__('Something went wrong while updating the group.')]]
-            ], 500);
-        }
+        return response()->json([
+            'messages' => ['success' => [__('Group updated')]],
+            'group_uuid' => $group->group_uuid,
+        ]);
     }
 
 
@@ -642,51 +607,29 @@ class GroupsController extends Controller
      */
     public function bulkDelete(Request $request)
     {
-        if (!userCheckPermission('group_delete')) {
-            return response()->json([
-                'messages' => ['error' => [__('Access denied.')]]
-            ], 403);
-        }
-
+        abort_unless(userCheckPermission('group_delete'), 403);
         $validated = $request->validate([
             'items' => ['required', 'array'],
-            'items.*' => ['required', 'uuid'],
+            'items.*' => ['required', 'uuid', 'distinct'],
         ]);
+        $access = GroupManagementAccess::current();
 
-        try {
-            $affectedUserUuids = DB::transaction(function () use ($validated) {
-                $groupUuids = Groups::query()
-                    ->whereIn('group_uuid', $validated['items'])
-                    ->where(function ($query) {
-                        $query->where('domain_uuid', session('domain_uuid'))
-                            ->orWhereNull('domain_uuid');
-                    })
-                    ->lockForUpdate()
-                    ->pluck('group_uuid');
+        $affectedUsers = DB::transaction(function () use ($validated, $access) {
+            $groups = Groups::whereKey($validated['items'])->orderBy('group_uuid')->lockForUpdate()->get();
+            abort_if($groups->count() !== count($validated['items']), 404);
+            abort_if($groups->contains(fn ($group) => !$this->canAccessGroup($group)), 404);
+            abort_if($groups->contains(fn ($group) => !$access->canManage($group)), 403);
+            $ids = $groups->modelKeys();
+            $memberships = UserGroup::whereIn('group_uuid', $ids);
+            $userUuids = (clone $memberships)->pluck('user_uuid');
+            $memberships->delete();
+            GroupPermissions::whereIn('group_uuid', $ids)->delete();
+            Groups::whereKey($ids)->delete();
+            return $userUuids;
+        });
+        app(UserSessionInvalidationService::class)->invalidateByUserUuids($affectedUsers);
 
-                $memberships = UserGroup::query()->whereIn('group_uuid', $groupUuids);
-                $affectedUserUuids = (clone $memberships)->pluck('user_uuid');
-
-                // Global groups may have members in multiple accounts.
-                $memberships->delete();
-                GroupPermissions::query()->whereIn('group_uuid', $groupUuids)->delete();
-                Groups::query()->whereIn('group_uuid', $groupUuids)->delete();
-
-                return $affectedUserUuids;
-            });
-
-            app(UserSessionInvalidationService::class)->invalidateByUserUuids($affectedUserUuids);
-
-            return response()->json([
-                'messages' => ['success' => [__('Selected group(s) were deleted successfully.')]]
-            ]);
-        } catch (\Throwable $e) {
-            logger('Groups bulkDelete error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            return response()->json([
-                'messages' => ['error' => [__('An error occurred while deleting the selected group(s).')]]
-            ], 500);
-        }
+        return response()->json(['messages' => ['success' => [__('Selected group(s) were deleted successfully.')]]]);
     }
 
     public function cloneGroup(Request $request): JsonResponse
@@ -704,83 +647,58 @@ class GroupsController extends Controller
             'items.size' => __('Select exactly one group to clone.'),
         ]);
 
-        $source = Groups::query()
-            ->whereKey($validated['items'][0])
-            ->first();
+        $access = GroupManagementAccess::current();
+        $clone = DB::transaction(function () use ($validated, $access) {
+            $source = Groups::lockForUpdate()->findOrFail($validated['items'][0]);
+            abort_unless($this->canAccessGroup($source), 404);
+            abort_unless($access->canDelegateRole($source, cloning: true), 403);
 
-        if (!$source || !$this->canAccessGroup($source)) {
-            return response()->json([
-                'messages' => ['error' => [__('Group not found.')]]
-            ], 404);
-        }
-
-        try {
-            DB::beginTransaction();
-
-            $cloneDomainUuid = $source->domain_uuid ?: session('domain_uuid');
-            $cloneName = $this->uniqueCloneName($source->group_name, $cloneDomainUuid);
-
+            $permissions = $source->permissions()
+                ->where(fn ($query) => $query->whereNull('domain_uuid')->orWhere('domain_uuid', $access->domainUuid))
+                ->get();
             $clone = Groups::create([
-                'domain_uuid' => $cloneDomainUuid,
-                'group_name' => $cloneName,
+                'domain_uuid' => $access->domainUuid,
+                'group_name' => $this->uniqueCloneName($source->group_name, $access->domainUuid),
                 'group_level' => $source->group_level,
                 'group_protected' => $source->group_protected,
                 'group_description' => $source->group_description,
             ]);
-
-            $now = date('Y-m-d H:i:s');
-            $hasPermissionDomain = Schema::hasColumn('v_group_permissions', 'domain_uuid');
-
-            $permissionRows = GroupPermissions::query()
-                ->where('group_uuid', $source->group_uuid)
-                ->get()
-                ->map(function ($permission) use ($clone, $cloneName, $hasPermissionDomain, $now) {
-                    $row = [
-                        'group_permission_uuid' => (string) Str::uuid(),
-                        'group_uuid' => $clone->group_uuid,
-                        'group_name' => $cloneName,
-                        'permission_name' => $permission->permission_name,
-                        'permission_protected' => $permission->permission_protected ?? 'false',
-                        'permission_assigned' => $permission->permission_assigned ?? 'true',
-                        'insert_date' => $now,
-                    ];
-
-                    if ($hasPermissionDomain) {
-                        $row['domain_uuid'] = $permission->domain_uuid ?? null;
-                    }
-
-                    return $row;
-                })
-                ->values()
-                ->all();
-
-            if ($permissionRows !== []) {
-                GroupPermissions::query()->insert($permissionRows);
+            $now = now();
+            $rows = $permissions->map(fn ($permission) => [
+                'group_permission_uuid' => (string) Str::uuid(),
+                'group_uuid' => $clone->group_uuid,
+                'domain_uuid' => $clone->domain_uuid,
+                'group_name' => $clone->group_name,
+                'permission_name' => $permission->permission_name,
+                'permission_protected' => $permission->permission_protected ?? 'false',
+                'permission_assigned' => $permission->permission_assigned,
+                'insert_date' => $now,
+            ])->all();
+            if ($rows) {
+                GroupPermissions::insert($rows);
             }
 
-            DB::commit();
+            return $clone;
+        });
 
-            return response()->json([
-                'messages' => ['success' => [__('Group cloned as :name.', ['name' => $cloneName])]],
-                'group_uuid' => $clone->group_uuid,
-            ], 201);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            logger('GroupManager clone error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            return response()->json([
-                'messages' => ['error' => [__('Something went wrong while cloning the group.')]]
-            ], 500);
-        }
+        return response()->json([
+            'messages' => ['success' => [__('Group cloned as :name.', ['name' => $clone->group_name])]],
+            'group_uuid' => $clone->group_uuid,
+        ], 201);
     }
 
     public function selectAll(Request $request)
     {
+        abort_unless(userCheckPermission('group_view') && session('domain_uuid'), 403);
         try {
-            $uuids = $this->scopedGroups($request)
-                ->select('group_uuid')
-                ->defaultSort('group_name')
-                ->pluck('group_uuid');
+            $query = $this->scopedGroups($request)->defaultSort('group_name');
+            if ($request->input('action') === 'delete') {
+                $access = GroupManagementAccess::current();
+                $uuids = $query->get(['group_uuid', 'group_name', 'group_level', 'domain_uuid'])
+                    ->filter($access->canManage(...))->pluck('group_uuid');
+            } else {
+                $uuids = $query->pluck('group_uuid');
+            }
 
             // Return a JSON response indicating success
             return response()->json([
@@ -845,10 +763,6 @@ class GroupsController extends Controller
 
     private function availableUsersForGroup(Groups $group): array
     {
-        if (!userCheckPermission('group_member_add')) {
-            return [];
-        }
-
         $memberDomainUuid = $this->memberDomainUuid($group);
         $assignedUserUuids = UserGroup::query()
             ->where('group_uuid', $group->group_uuid)

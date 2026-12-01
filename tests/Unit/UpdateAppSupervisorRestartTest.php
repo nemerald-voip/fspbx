@@ -73,6 +73,9 @@ class UpdateAppSupervisorRestartTest extends TestCase
 
             public function call($command, array $arguments = [])
             {
+                if ($command === 'version:set') {
+                    $this->laravel['config']->set('app.version', $arguments['version']);
+                }
                 return 0;
             }
         };
@@ -172,6 +175,26 @@ class UpdateAppSupervisorRestartTest extends TestCase
         Process::assertNothingRan();
     }
 
+    public function test_reverb_restarts_once_when_installing_2_3_2(): void
+    {
+        $this->app['config']->set('app.version', '2.3.1');
+        $modules = $this->createMock(ProFeaturesService::class);
+        $modules->method('getSupervisorProgramsToRestart')->willReturn([]);
+        $this->app->instance(ProFeaturesService::class, $modules);
+        Process::fake(fn ($process) => $process->command === ['supervisorctl', 'status']
+            ? Process::result(output: "reverb RUNNING pid 123\n")
+            : Process::result());
+        $restart = fn ($process) => $process->command === ['supervisorctl', 'restart', 'reverb'];
+
+        file_put_contents($this->directory.'/config/version.php', '<?php return ["release" => "2.3.2"];');
+        $this->command()->handle();
+        $this->assertSame('2.3.2', config('app.version'));
+        Process::assertRanTimes($restart, 1);
+
+        $this->command()->handle();
+        Process::assertRanTimes($restart, 1);
+    }
+
     public function test_enabled_module_restart_failure_does_not_abort_handle(): void
     {
         $modules = $this->createMock(ProFeaturesService::class);
@@ -179,7 +202,7 @@ class UpdateAppSupervisorRestartTest extends TestCase
         $this->app->instance(ProFeaturesService::class, $modules);
         Process::fake(fn ($process) => match ($process->command) {
             'composer check-platform-reqs --lock --no-interaction --format=json' => Process::result(),
-            ['supervisorctl', 'status'] => Process::result(output: "fspbx-contact-center-events RUNNING pid 123\n"),
+            ['supervisorctl', 'status'] => Process::result(output: "reverb RUNNING pid 122\nfspbx-contact-center-events RUNNING pid 123\n"),
             default => Process::result(exitCode: 7, output: 'ERROR (spawn error)'),
         });
 
@@ -188,6 +211,7 @@ class UpdateAppSupervisorRestartTest extends TestCase
         $output = $this->output->fetch();
         $this->assertStringContainsString('fspbx-contact-center-events; continuing the update', $output);
         $this->assertStringContainsString('Update completed successfully!', $output);
+        Process::assertNotRan(fn ($process) => $process->command === ['supervisorctl', 'restart', 'reverb']);
         Process::assertRan(fn ($process) => $process->command === ['supervisorctl', 'restart', 'fspbx-contact-center-events']);
     }
 }

@@ -47,7 +47,7 @@
                     class="flex whitespace-nowrap px-4 py-3.5 text-left text-sm font-semibold text-gray-900 items-center justify-start"
                     field="group_name" :sort-order="sortData.order" :sorted-field="sortData.name"
                     @sort="handleSortRequest">
-                    <input type="checkbox" v-model="selectPageItems" @change="handleSelectPageItems" @click.stop
+                    <input v-if="permissions.destroy" type="checkbox" v-model="selectPageItems" @change="handleSelectPageItems" @click.stop
                         class="h-4 w-4 rounded border-gray-300 text-indigo-600">
                     <span class="pl-4">{{ $t('Name') }}</span>
                 </TableColumnHeader>
@@ -75,7 +75,7 @@
                         <button v-if="!selectAll && selectedItems.length != data.total"
                             class="text-blue-500 rounded py-2 px-2 hover:bg-blue-200  hover:text-blue-500 focus:outline-none focus:ring-1 focus:bg-blue-200 focus:ring-blue-300 transition duration-500 ease-in-out"
                             @click="handleSelectAll">
-                            {{ $t('Select all :count', { count: data.total }) }}
+                            {{ $t('Select all') }}
                         </button>
                         <button v-if="selectAll"
                             class="text-blue-500 rounded py-2 px-2 hover:bg-blue-200  hover:text-blue-500 focus:outline-none focus:ring-1 focus:bg-blue-200 focus:ring-blue-300 transition duration-500 ease-in-out"
@@ -90,11 +90,11 @@
                 <tr v-for="row in data.data" :key="row.group_uuid">
                     <TableField class="whitespace-nowrap px-4 py-2 text-sm text-gray-500" :text="row.group_uuid">
                         <div class="flex items-center">
-                            <input v-if="row.group_uuid" v-model="selectedItems" type="checkbox" name="action_box[]"
+                            <input v-if="(permissions.destroy && row.can_manage) || (permissions.create && row.can_clone)" v-model="selectedItems" type="checkbox" name="action_box[]"
                                 :value="row.group_uuid" class="h-4 w-4 rounded border-gray-300 text-indigo-600">
                             <div class="ml-9"
-                                :class="{ 'cursor-pointer hover:text-gray-900': permissions.update, }"
-                                @click="permissions.update && handleEditButtonClick(row.group_uuid)">
+                                :class="{ 'cursor-pointer hover:text-gray-900': permissions.update && row.can_manage }"
+                                @click="permissions.update && row.can_manage && handleEditButtonClick(row.group_uuid)">
                                 <span class="flex items-center">
                                     {{ row.group_name }}
                                 </span>
@@ -108,10 +108,11 @@
                     </TableField>
 
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500">
-                        <a :href="`/groups/${row.group_uuid}/permissions`"
+                        <a v-if="permissions.view_permissions" :href="`/groups/${row.group_uuid}/permissions`"
                             class="inline-block rounded bg-white px-2 py-1 text-sm text-gray-600 shadow-sm hover:text-gray-900">
                             {{ $t('Permissions (:count)', { count: row.permissions_count }) }}
                         </a>
+                        <span v-else>{{ row.permissions_count }}</span>
 
                     </TableField>
 
@@ -134,7 +135,7 @@
                     <TableField class="whitespace-nowrap px-2 py-1 text-sm text-gray-500">
                         <template #action-buttons>
                             <div class="flex items-center whitespace-nowrap justify-end">
-                                <ejs-tooltip v-if="permissions.update" :content="$t('Edit')" position='TopCenter'
+                                <ejs-tooltip v-if="permissions.update && row.can_manage" :content="$t('Edit')" position='TopCenter'
                                     target="#destination_tooltip_target">
                                     <div id="destination_tooltip_target">
                                         <PencilSquareIcon @click="handleEditButtonClick(row.group_uuid)"
@@ -143,7 +144,7 @@
                                     </div>
                                 </ejs-tooltip>
 
-                                <ejs-tooltip v-if="permissions.create" :content="$t('Clone')" position='TopCenter'
+                                <ejs-tooltip v-if="permissions.create && row.can_clone" :content="$t('Clone')" position='TopCenter'
                                     target="#clone_tooltip_target">
                                     <div id="clone_tooltip_target">
                                         <DocumentDuplicateIcon @click="handleSingleItemCloneRequest(row.group_uuid)"
@@ -151,7 +152,7 @@
                                     </div>
                                 </ejs-tooltip>
 
-                                <ejs-tooltip v-if="permissions.destroy" :content="$t('Delete')"
+                                <ejs-tooltip v-if="permissions.destroy && row.can_manage" :content="$t('Delete')"
                                     position='TopCenter' target="#delete_tooltip_target">
                                     <div id="delete_tooltip_target">
                                         <TrashIcon @click="handleSingleItemDeleteRequest(row.group_uuid)"
@@ -421,7 +422,7 @@ const handleCreateButtonClick = () => {
 }
 
 const handleSelectAll = () => {
-    axios.post(routes.select_all, { filter: filterData.value })
+    axios.post(routes.select_all, { filter: filterData.value, action: 'delete' })
         .then((response) => {
             selectedItems.value = response.data.items;
             selectAll.value = true;
@@ -530,7 +531,7 @@ const handleErrorResponse = (error) => {
 
 const handleSelectPageItems = () => {
     selectedItems.value = selectPageItems.value
-        ? data.value.data.map(item => item.group_uuid).filter(Boolean)
+        ? data.value.data.filter(item => item.can_manage).map(item => item.group_uuid)
         : [];
 };
 

@@ -4,7 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\DefaultSettings;
 use Illuminate\Database\Seeder;
-
+use Illuminate\Support\Facades\DB;
 
 class RecommendedSettingsSeeder extends Seeder
 {
@@ -16,12 +16,228 @@ class RecommendedSettingsSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->createDefaultSettings();
+        DB::transaction(fn () => $this->createDefaultSettings());
     }
 
     private function createDefaultSettings()
     {
         $settings = [
+            [
+                'default_setting_uuid' => '3bcb4912-e34c-45b0-8612-662783ee8d1b',
+                'default_setting_category' => 'server',
+                'default_setting_subcategory' => 'temp',
+                'default_setting_name' => 'dir',
+                'default_setting_value' => sys_get_temp_dir(),
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'f1a7c2d4-ba3c-49c8-9146-e40eb8873030',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'template',
+                'default_setting_name' => 'name',
+                'default_setting_value' => 'default',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'da9aa071-5dd8-4955-b5a6-d3c60ce7d78a',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'menu',
+                'default_setting_name' => 'uuid',
+                'default_setting_value' => 'b4750c3f-2a86-b00d-b7d0-345c14eca286',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '500f7a88-e288-4a80-9f0a-b696f9f33cd6',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'language',
+                'default_setting_name' => 'code',
+                'default_setting_value' => 'en-us',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'c55b28df-0eba-4e8f-a13b-022d5dfd8d22',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'time_zone',
+                'default_setting_name' => 'name',
+                'default_setting_value' => 'UTC',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'cee8b1af-8b02-47e4-aa8e-267b18b69b67',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'cidr',
+                'default_setting_name' => 'array',
+                'default_setting_value' => '',
+                'default_setting_enabled' => false,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'cb55e6ac-9bb0-4714-b68f-82b39a3b9ec2',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'country',
+                'default_setting_name' => 'code',
+                'default_setting_value' => 'us',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '48874632-421d-4829-a6b7-0695c589d85f',
+                'default_setting_category' => 'domain',
+                'default_setting_subcategory' => 'paging',
+                'default_setting_name' => 'numeric',
+                'default_setting_value' => '100',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Maximum number of records per page in legacy lists.',
+            ],
+            [
+                'default_setting_uuid' => '97a2410b-cfc8-4194-9172-dd5b0acfa9f3',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_auth',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'true',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '8efff742-eea4-493d-abeb-064457586e26',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_port',
+                'default_setting_name' => 'numeric',
+                'default_setting_value' => '0',
+                'default_setting_enabled' => false,
+                'default_setting_description' => 'use non-default port if enabled and non-zero',
+            ],
+            [
+                'default_setting_uuid' => '16f40b7b-293d-4308-81f4-772e0ea4c536',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_from',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '2976da3a-d8e5-4e25-9f16-463dfa256f4d',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_from_name',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '82bfc038-5e8d-427e-9773-0eb31bc3a6c3',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_hostname',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => false,
+                'default_setting_description' => 'Define the local hostname to be used when sending mail.',
+            ],
+            [
+                'default_setting_uuid' => '0bd788c1-3262-4336-92f4-ef7869062380',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_host',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '49e778a6-22a7-418f-84b9-bfa27e38f2e5',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_username',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => '8a5ae059-9bf3-4d6d-ae92-b6cb39766d0a',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_password',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '',
+                'default_setting_enabled' => true,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'fd7441d5-d348-4660-8c0b-6413220c680d',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_secure',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'tls',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Options: tls, none',
+            ],
+            [
+                'default_setting_uuid' => 'aba1680c-ac78-4d20-adfe-17231aef70fe',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_crypto_method',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT',
+                'default_setting_enabled' => false,
+                'default_setting_description' => '',
+            ],
+            [
+                'default_setting_uuid' => 'e1c17089-1e75-4e46-9e59-4748bb6a6cec',
+                'default_setting_category' => 'email',
+                'default_setting_subcategory' => 'smtp_validate_certificate',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'true',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'set to false to ignore SSL certificate warnings e.g. for self-signed certificates',
+            ],
+            [
+                'default_setting_uuid' => '85d79c4e-4689-4d8e-b87d-5edd5b1574b1',
+                'default_setting_category' => 'cache',
+                'default_setting_subcategory' => 'method',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'file',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Cache methods file or memcache.',
+            ],
+            [
+                'default_setting_uuid' => '7b644bfb-124f-4212-9541-1ca564be9d79',
+                'default_setting_category' => 'cache',
+                'default_setting_subcategory' => 'location',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '/var/cache/fusionpbx',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Location for the file cache.',
+            ],
+            [
+                'default_setting_uuid' => '31b60c5f-e501-4982-893b-b56ef4ef5b56',
+                'default_setting_category' => 'log',
+                'default_setting_subcategory' => 'enabled',
+                'default_setting_name' => 'boolean',
+                'default_setting_value' => 'false',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Enable logging true or false.',
+            ],
+            [
+                'default_setting_uuid' => '81008738-aec1-4535-b451-29c25f213694',
+                'default_setting_category' => 'log',
+                'default_setting_subcategory' => 'type',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'syslog',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Use syslog or error_log for CDR importer messages.',
+            ],
+            [
+                'default_setting_uuid' => 'e2b9406f-37cf-4226-8111-e5d11d0bfd73',
+                'default_setting_category' => 'login',
+                'default_setting_subcategory' => 'destination',
+                'default_setting_name' => 'text',
+                'default_setting_value' => '/dashboard',
+                'default_setting_enabled' => false,
+                'default_setting_description' => 'Destination after login',
+            ],
             [
                 'default_setting_category'      => 'destinations',
                 'default_setting_subcategory'   => 'dialplan_mode',
@@ -339,25 +555,23 @@ class RecommendedSettingsSeeder extends Seeder
         ];
 
         foreach ($settings as $setting) {
-            // Check for existing setting
-            $existing_item = DefaultSettings::where('default_setting_category', $setting['default_setting_category'])
-                ->where('default_setting_subcategory', $setting['default_setting_subcategory'])
-                ->where('default_setting_name', '!=', 'array')
-                ->get();
+            $existing = DefaultSettings::where('default_setting_category', $setting['default_setting_category'])
+                ->where('default_setting_subcategory', $setting['default_setting_subcategory']);
 
-            // Delete the existing items
-            $existing_item->each->delete();
+            // Fixed UUIDs identify install defaults. Preserve an edited key or a renamed row on retry.
+            if (isset($setting['default_setting_uuid'])) {
+                if (!$existing->where('default_setting_name', $setting['default_setting_name'])->exists()) {
+                    DefaultSettings::query()->insertOrIgnore($setting + ['app_uuid' => DatabaseSeeder::DEFAULT_SETTINGS_APP_UUID]);
+                }
+                continue;
+            }
 
-            // Recreate the setting
-            DefaultSettings::create([
-                'default_setting_category'      => $setting['default_setting_category'],
-                'default_setting_subcategory'   => $setting['default_setting_subcategory'],
-                'default_setting_name'          => $setting['default_setting_name'],
-                'default_setting_value'         => $setting['default_setting_value'],
-                'default_setting_enabled'       => $setting['default_setting_enabled'],
-                'default_setting_description'   => $setting['default_setting_description'],
-                'insert_date'                   => now(),
-            ]);
+            (clone $existing)->where('default_setting_name', '!=', 'array')->get()->each->delete();
+            if ($setting['default_setting_name'] === 'array' && $existing->where('default_setting_name', 'array')
+                ->where('default_setting_value', $setting['default_setting_value'])->exists()) {
+                continue;
+            }
+            DefaultSettings::create($setting + ['insert_date' => now()]);
         }
     }
 

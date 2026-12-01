@@ -230,7 +230,7 @@ class DashboardController extends Controller
                 ->count();
         }
 
-        if (Module::has('ContactCenter') && Module::collections()->has('ContactCenter') && (userCheckPermission("contact_center_settings_edit") || userCheckPermission("contact_center_dashboard_view"))) {
+        if (Module::find('ContactCenter')?->isEnabled() && (userCheckPermission("contact_center_settings_edit") || userCheckPermission("contact_center_dashboard_view"))) {
             $counts['queues'] = CallCenterQueues::where('domain_uuid', $domain_uuid)->count();
         }
 
@@ -508,8 +508,7 @@ class DashboardController extends Controller
     private function agentStatusUpdateRoute(): ?string
     {
         if (
-            !Module::has('ContactCenter')
-            || !Module::collections()->has('ContactCenter')
+            !Module::find('ContactCenter')?->isEnabled()
             || !Route::has('agent.status.update')
         ) {
             return null;
@@ -614,7 +613,7 @@ class DashboardController extends Controller
             $apps[] = ['name' => __('Wakeup Calls'), 'href' => route('wakeup-calls.index'), 'icon' => 'ClockIcon', 'slug' => 'wakeup_calls'];
         }
 
-        if (Module::has('ContactCenter') && Module::collections()->has('ContactCenter') && (userCheckPermission("contact_center_settings_edit") || userCheckPermission("contact_center_dashboard_view"))) {
+        if (Module::find('ContactCenter')?->isEnabled() && (userCheckPermission("contact_center_settings_edit") || userCheckPermission("contact_center_dashboard_view"))) {
 
             $queue_count = CallCenterQueues::where('domain_uuid', Session::get('domain_uuid'))->count();
 
@@ -658,8 +657,7 @@ class DashboardController extends Controller
     private function billingAccountService(string $permission = 'billing_portal_view'): ?object
     {
         if (
-            !Module::has('Billing')
-            || !Module::collections()->has('Billing')
+            !Module::find('Billing')?->isEnabled()
             || !userCheckPermission($permission)
             || !class_exists(\Modules\Billing\Services\BillingAccountService::class)
         ) {

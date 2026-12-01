@@ -19,4 +19,5 @@ trap cleanup EXIT
 "${as_owner[@]}" "$pgbin/pg_ctl" -D "$lab/data" -l "$lab/postgres.log" -o "-h '' -k $lab -p 15468" -w start > /dev/null
 FSPBX_INSTALL_LAB="$lab" APP_CONFIG_CACHE="$lab/config.php" APP_ROUTES_CACHE="$lab/routes.php" \
     DB_CONNECTION=pgsql DB_HOST="$lab" DB_PORT=15468 DB_DATABASE=postgres DB_USERNAME=postgres DB_PASSWORD='' \
-    CACHE_STORE=array LOG_CHANNEL=stderr vendor/bin/phpunit --do-not-cache-result tests/Feature/FreshInstallDatabaseTest.php
+    CACHE_STORE=array LOG_CHANNEL=stderr vendor/bin/phpunit --do-not-cache-result \
+        tests/Feature/FreshInstallDatabaseTest.php tests/Feature/Listeners/UserLogEmailTest.php

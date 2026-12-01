@@ -102,6 +102,7 @@ class ExtensionsController extends Controller
         }
 
         $permissions = $this->getUserPermissions();
+        $contactCenterEnabled = Module::find('ContactCenter')?->isEnabled();
 
         return Inertia::render(
             $this->viewName,
@@ -125,8 +126,8 @@ class ExtensionsController extends Controller
                     'import' => route('extensions.import'),
                     'create_user' => route('extensions.make.user'),
                     'create_users' => Route::has('extensions.make.users') ? route('extensions.make.users') : null,
-                    'create_contact_center_user' => (Module::has('ContactCenter') && Module::collections()->has('ContactCenter') && Route::has('contact-center.user.store')) ? route('contact-center.user.store') : null,
-                    'create_contact_center_agents' => (Module::has('ContactCenter') && Module::collections()->has('ContactCenter') && Route::has('contact-center.users.bulk.store')) ? route('contact-center.users.bulk.store') : null,
+                    'create_contact_center_user' => ($contactCenterEnabled && Route::has('contact-center.user.store')) ? route('contact-center.user.store') : null,
+                    'create_contact_center_agents' => ($contactCenterEnabled && Route::has('contact-center.users.bulk.store')) ? route('contact-center.users.bulk.store') : null,
                     'export' => route('extensions.export'),
                     'duplicate' => route('extensions.duplicate'),
                     'welcome_email_options' => route('extensions.welcome-email.options'),

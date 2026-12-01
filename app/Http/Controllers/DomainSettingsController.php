@@ -56,7 +56,6 @@ class DomainSettingsController extends Controller
                 'domain_select' => userCheckPermission('domain_select'),
                 'copy' => userCheckPermission('domain_select') && userCheckPermission('domain_setting_add'),
                 'copy_to_default' => userCheckPermission('default_setting_add') && userCheckPermission('default_setting_edit'),
-                'category_edit' => userCheckPermission('domain_setting_category_edit'),
             ],
             'options' => [
                 'categories' => $this->settings->categories($domain),
