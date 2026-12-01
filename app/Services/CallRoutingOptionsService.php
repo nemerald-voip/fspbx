@@ -203,8 +203,12 @@ class CallRoutingOptionsService
 
             $routing_options = [];
 
-            if ($actions) {
+            if (is_array($actions)) {
                 foreach ($actions as $action) {
+                    if (! is_string($action['destination_app'] ?? null)) {
+                        continue;
+                    }
+
                     switch ($action['destination_app']) {
                         case 'transfer':
                             // Use regex and the Dialplan database to determine the type and details
