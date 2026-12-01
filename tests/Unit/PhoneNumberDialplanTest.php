@@ -9,6 +9,7 @@ use App\Models\Destinations;
 use App\Models\Dialplans;
 use App\Services\DialplanBuilderService;
 use App\Services\DialplanService;
+use App\Services\Install\InstallSchema;
 use App\Services\PhoneNumberService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Bus;
@@ -217,7 +218,7 @@ class PhoneNumberDialplanTest extends TestCase
     public function test_saved_destination_xml_and_rules_share_the_country_aware_match(
         string $country, ?string $prefix, string $number, string $canonical, array $accepted, array $rejected
     ): void {
-        $this->createDestinationsTable();
+        app(InstallSchema::class)->ensurePhoneNumbersSchema();
         app()->instance(PhoneNumberService::class, new class($country) extends PhoneNumberService {
             public function __construct(private string $country) {}
             public function countryCodeForDomain(?string $domainUuid = null): string { return $this->country; }
@@ -249,18 +250,6 @@ class PhoneNumberDialplanTest extends TestCase
     public static function destinationNumbers(): array
     {
         return require dirname(__DIR__).'/Fixtures/phone_number_matches.php';
-    }
-
-    private function createDestinationsTable(): void
-    {
-        Schema::create('v_destinations', function (Blueprint $table) {
-            $table->uuid('destination_uuid')->primary();
-            foreach (['domain_uuid', 'dialplan_uuid', 'destination_number', 'destination_prefix',
-                'destination_trunk_prefix', 'destination_area_code', 'destination_number_regex',
-                'destination_actions', 'destination_enabled', 'destination_context', 'update_date', 'update_user'] as $column) {
-                $table->text($column)->nullable();
-            }
-        });
     }
 
     public function test_rules_editor_still_supplies_context_for_legacy_details(): void
@@ -297,13 +286,7 @@ class PhoneNumberDialplanTest extends TestCase
 
     public function test_saving_an_unchanged_phone_number_dispatches_a_rebuild(): void
     {
-        Schema::create('v_destinations', function (Blueprint $table) {
-            $table->uuid('destination_uuid')->primary();
-            foreach (['domain_uuid', 'dialplan_uuid', 'destination_number', 'destination_prefix',
-                'destination_number_regex', 'destination_actions', 'update_date', 'update_user'] as $column) {
-                $table->string($column)->nullable();
-            }
-        });
+        app(InstallSchema::class)->ensurePhoneNumbersSchema();
         session(['domain_name' => 'account.test', 'domain_uuid' => '7d58342b-2b29-4dcf-92d6-e9a9e002a4e5']);
         Schema::create('v_voicemails', function (Blueprint $table) {
             foreach (['voicemail_uuid', 'domain_uuid', 'voicemail_id'] as $column) {

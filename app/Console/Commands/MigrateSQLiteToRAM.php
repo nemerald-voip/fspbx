@@ -87,12 +87,6 @@ class MigrateSQLiteToRAM extends Command
                     'replace' => '<param name="auto-create-schemas" value="true"/>',
                 ],
             ],
-            '/etc/freeswitch/autoload_configs/fifo.conf.xml' => [
-                [
-                    'original' => '<!--<param name="odbc-dsn" value="$${dsn}"/>-->',
-                    'replace' => '<param name="odbc-dsn" value="sqlite:///dev/shm/fifo.db"/>',
-                ],
-            ],
             '/etc/freeswitch/autoload_configs/db.conf.xml' => [
                 [
                     'original' => '<!--<param name="odbc-dsn" value="$${dsn}"/>-->',
@@ -258,7 +252,7 @@ class MigrateSQLiteToRAM extends Command
     private function removeDatabaseFiles()
     {
         $directory = '/var/lib/freeswitch/db/';
-        $pattern = '*.db*';
+        $pattern = '{core,call_limit,callcenter,sofia_reg_*}.db*';
 
         if (!is_dir($directory)) {
             // Fresh installs may configure RAM storage before the first switch start.
@@ -266,7 +260,7 @@ class MigrateSQLiteToRAM extends Command
             return;
         }
 
-        $files = glob($directory . $pattern);
+        $files = glob($directory . $pattern, GLOB_BRACE);
 
         if (empty($files)) {
             $this->info("No database files to remove in $directory.");

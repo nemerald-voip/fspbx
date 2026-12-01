@@ -25,7 +25,6 @@ class Update197
         'resources/login.php',
         'resources/check_auth.php',
         'secure/index.php',
-        'core/domains/domains.php',
         'core/default_settings/app_config.php',
     ];
 

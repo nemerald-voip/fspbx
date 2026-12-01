@@ -13,8 +13,10 @@ class SipProfileDefaultsSeeder extends Seeder
     {
         DB::transaction(function () {
             if (DB::getDriverName() === 'pgsql') {
-                DB::statement('LOCK TABLE v_sip_profiles IN SHARE ROW EXCLUSIVE MODE');
+                DB::statement('LOCK TABLE v_sip_profiles, v_sofia_global_settings IN SHARE ROW EXCLUSIVE MODE');
             }
+            $this->seedSofiaGlobalSettings();
+
             if (DB::table('v_sip_profiles')->exists()) {
                 return;
             }
@@ -67,21 +69,41 @@ class SipProfileDefaultsSeeder extends Seeder
         });
     }
 
+    private function seedSofiaGlobalSettings(): void
+    {
+        $defaults = [
+            'log-level' => ['9a0e83b3-e71c-4a9a-9f1c-680d32f756f8', '0', true],
+            'auto-restart' => ['c2aa551a-b6d2-49a6-b633-21b5b1ddd5df', 'true', true],
+            'debug-presence' => ['a9901c0c-efd8-4e66-9648-239566af576e', '0', true],
+            'capture-server' => ['31054912-3b07-422d-a109-b995fd8d67f7', 'udp:127.0.0.1:9060', false],
+            'inbound-reg-in-new-thread' => ['b27af7db-4ba5-452b-a5ed-a922c8f201aa', 'true', true],
+            'max-reg-threads' => ['cd33b89f-55ef-4b47-833a-538dba70e27e', '8', true],
+        ];
+        $existing = DB::table('v_sofia_global_settings')->pluck('global_setting_name', 'sofia_global_setting_uuid');
+        $rows = [];
+        foreach ($defaults as $name => [$uuid, $value, $enabled]) {
+            if ($existing->has($uuid) || $existing->containsStrict($name)) {
+                continue;
+            }
+            $rows[] = [
+                'sofia_global_setting_uuid' => $uuid,
+                'global_setting_name' => $name,
+                'global_setting_value' => $value,
+                'global_setting_enabled' => $enabled,
+                'global_setting_description' => '',
+                'insert_date' => now(),
+            ];
+        }
+        DB::table('v_sofia_global_settings')->insert($rows);
+    }
+
     private function profileFiles(): array
     {
-        foreach ([
-            '/usr/share/examples/fusionpbx/resources/templates/conf/sip_profiles',
-            '/usr/local/share/fusionpbx/resources/templates/conf/sip_profiles',
-            '/usr/local/www/fusionpbx/app/switch/resources/conf/sip_profiles',
-            '/var/www/fusionpbx/app/switch/resources/conf/sip_profiles',
-            public_path('app/switch/resources/conf/sip_profiles'),
-        ] as $directory) {
-            $files = glob($directory.'/*.xml.noload');
-            if ($files) {
-                return $files;
-            }
+        $files = glob(resource_path('freeswitch_conf/sip_profiles/*.xml.noload'));
+        if (!$files) {
+            throw new RuntimeException('Could not find the FreeSWITCH SIP profile defaults.');
         }
 
-        throw new RuntimeException('Could not find the FreeSWITCH SIP profile defaults.');
+        return $files;
     }
 }

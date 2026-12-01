@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Contact;
 use App\Models\Domain;
 use App\Services\FreeswitchEslService;
+use App\Services\Install\InstallSchema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -70,6 +71,7 @@ class DomainFeatureDataPostgresTest extends TestCase
             }
         }
 
+        app(InstallSchema::class)->ensureDomainsSchema();
         $domain = Domain::where('domain_name', 'account1.invalid')->firstOrFail();
         session(['domain_uuid' => $domain->getKey()]);
         DB::transaction(fn () => $domain->delete());
@@ -87,9 +89,9 @@ class DomainFeatureDataPostgresTest extends TestCase
     private function createSchema(): void
     {
         DB::statement('CREATE EXTENSION "uuid-ossp"');
-        app(\App\Services\Install\InstallSchema::class)->ensureMusicOnHoldSchema();
+        app(InstallSchema::class)->ensureMusicOnHoldSchema();
+        app(InstallSchema::class)->ensureDomainsSchema();
         foreach ([
-            'v_domains' => 'domain_uuid uuid primary key, domain_name text',
             'v_sms_destinations' => 'sms_destination_uuid uuid primary key, domain_uuid uuid',
             'v_default_settings' => 'default_setting_category text, default_setting_name text, default_setting_subcategory text, default_setting_value text, default_setting_enabled boolean',
             'v_devices' => 'device_uuid uuid primary key, domain_uuid uuid, device_profile_uuid uuid',

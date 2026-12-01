@@ -58,7 +58,6 @@ class SystemController extends Controller
             'system_view_ram' => userCheckPermission('system_view_ram'),
             'system_view_database' => userCheckPermission('system_view_database'),
             'system_view_memcache' => userCheckPermission('system_view_memcache'),
-            'system_view_backup' => userCheckPermission('system_view_backup'),
         ];
     }
 

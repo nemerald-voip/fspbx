@@ -155,7 +155,7 @@
         "module_label": "FIFO",
         "module_name": "mod_fifo",
         "module_order": 800,
-        "module_enabled": "true",
+        "module_enabled": "false",
         "module_description": "FIFO provides custom call queues including call park.",
         "module_category": "Applications"
     },

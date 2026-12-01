@@ -20,6 +20,9 @@ mkdir "$STAGE"
 RUNTIME_DEBS=()
 while IFS= read -r filename; do
     [[ "$filename" != */* && "$filename" == *.deb && -f "$PACKAGE_DIR/$filename" ]] || fs_die 'Invalid runtime package list.'
+    if [[ "$filename" == freeswitch-mod-fifo_*.deb ]]; then
+        continue
+    fi
     RUNTIME_DEBS+=("$PACKAGE_DIR/$filename")
     dpkg-deb -x "$PACKAGE_DIR/$filename" "$STAGE"
 done < "$PACKAGE_DIR/runtime-packages.txt"

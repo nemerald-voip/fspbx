@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Data\DomainData;
 use App\Models\Extensions;
 use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -281,40 +282,26 @@ class DomainController extends Controller
         return redirect(getFusionPBXPreviousURL(url()->previous()));
     }
 
-    /**
-     * Filter domains from FusionPBX pages.
-     * Called when domain search is performed and user requested to filter a list of domains
-     *
-     * @return \Illuminate\Http\Response
-     */
-    public function filterDomainsFusionPBX(Request $request)
+    /** Return account picker results for legacy pages. */
+    public function filterDomainsFusionPBX(Request $request): JsonResponse
     {
-        // Retrieve domains from session
-        $domains = Session::get('domains');
+        abort_unless(userCheckPermission('domain_select'), 403);
+        $inputs = $request->validate(['search' => ['nullable', 'string']]);
+        $search = mb_strtolower($inputs['search'] ?? '');
+        $domains = collect(Session::get('domains', []))->map(fn ($domain) => [
+            'domain_uuid' => data_get($domain, 'domain_uuid'),
+            'domain_name' => data_get($domain, 'domain_name'),
+            'domain_description' => data_get($domain, 'domain_description'),
+        ]);
 
-        // Check if domains exist in session
-        if (!$domains) {
-            return response()->json(['error' => __('Domains not found in session')], 404);
+        if ($search !== '') {
+            $domains = $domains->filter(fn ($domain) =>
+                str_contains(mb_strtolower((string) $domain['domain_name']), $search)
+                || str_contains(mb_strtolower((string) $domain['domain_description']), $search)
+            );
         }
 
-        // Check if search parameter is provided
-        if ($request->filled('search')) {
-            $searchTerm = strtolower($request->search);
-            // Filter domains based on search term in both domain_name and domain_description
-            $domains = collect($domains)->filter(function ($domain) use ($searchTerm) {
-                return strpos(strtolower($domain->domain_name), $searchTerm) !== false || strpos(strtolower($domain->domain_description), $searchTerm) !== false;
-            });
-        } else {
-            // Convert the domains to a collection if no search term is provided
-            $domains = collect($domains);
-        }
-
-        // Convert each domain object to an array
-        $domains = $domains->map(function ($domain) {
-            return (array) $domain;  // Cast object to array
-        })->values()->all();
-
-        echo json_encode($domains, true);
+        return response()->json($domains->values());
     }
 
     /**
@@ -396,7 +383,7 @@ class DomainController extends Controller
      */
     public function update(UpdateDomainRequest $request, Domain $domain)
     {
-        $inputs = $request->validated();
+        $inputs = $request->updatesFor($domain);
 
         // logger($inputs);
 

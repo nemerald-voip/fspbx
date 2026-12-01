@@ -136,7 +136,7 @@ fs_restore_configuration
         self.assertFalse((modules / 'mod_bv.so').exists())
         self.assertTrue((modules / 'mod_commands.so').exists())
 
-    def test_native_defaults_cover_exactly_the_fresh_installer_modules(self):
+    def test_native_defaults_cover_the_fresh_installer_and_legacy_fifo(self):
         baseline = {
             Path(line.strip()).name
             for line in (REPO / 'install/freeswitch-modules.conf').read_text().splitlines()
@@ -146,7 +146,28 @@ fs_restore_configuration
         self.assertEqual({'mod_say_en'}, {name for name in autoload if name.startswith('mod_say_')})
         selected = (baseline | autoload) - config.EXCLUDED_MODULES
         defaults = json.loads((REPO / 'resources/freeswitch_modules.json').read_text())
-        self.assertEqual(set(defaults), selected)
+        self.assertNotIn('mod_fifo', selected)
+        self.assertEqual('false', defaults['mod_fifo']['module_enabled'])
+        self.assertEqual(set(defaults), selected | {'mod_fifo'})
+
+    def test_upgrade_skips_fifo_even_if_previously_enabled_and_requested_in_the_build(self):
+        for name in ('mod_callcenter', 'mod_fifo'):
+            directory = self.root / 'src/mod/applications' / name
+            directory.mkdir(parents=True)
+            (directory / 'Makefile.am').touch()
+        self.modules.write_text('<modules><load module="mod_callcenter"/><load module="mod_fifo"/></modules>')
+        baseline = self.root / 'baseline.conf'
+        output = self.root / 'modules.conf'
+        baseline.write_text('applications/mod_fifo\n')
+        config.select_modules(self.root, self.conf, baseline, output)
+        self.assertEqual(['applications/mod_callcenter'], output.read_text().splitlines())
+
+        candidate = self.root / 'modules'
+        candidate.mkdir()
+        (candidate / 'mod_callcenter.so').touch()
+        subprocess.run(['python3', str(TOOL), 'check-modules', str(self.conf), str(candidate)], check=True)
+        config.prune_retired(self.conf)
+        self.assertEqual({'mod_callcenter'}, config.loaded_modules(self.conf))
 
     def test_english_only_upgrades_still_build_available_target_speech_modules(self):
         source = self.root / 'source'
@@ -256,13 +277,13 @@ exit 19
         self.assertEqual((self.conf / 'vars.xml').read_text(), 'private variables')
         self.assertEqual((self.root / 'installed-unit').read_text(), 'original')
 
-    def test_fresh_defaults_exclude_legacy_autoload_and_include_hidden_files(self):
+    def test_fresh_defaults_use_separate_autoload_configs_and_include_hidden_files(self):
         app = self.root / 'app'
-        legacy = app / 'public/app/switch/resources/conf'
-        (legacy / 'autoload_configs').mkdir(parents=True)
-        (legacy / 'freeswitch.xml').write_text('<document/>')
-        (legacy / '.keep').write_text('hidden')
-        (legacy / 'autoload_configs/obsolete.xml').write_text('obsolete')
+        defaults = app / 'resources/freeswitch_conf'
+        (defaults / 'autoload_configs').mkdir(parents=True)
+        (defaults / 'freeswitch.xml').write_text('<document/>')
+        (defaults / '.keep').write_text('hidden')
+        (defaults / 'autoload_configs/obsolete.xml').write_text('obsolete')
         canonical = app / 'resources/autoload_configs'
         canonical.mkdir(parents=True)
         (canonical / 'modules.conf.xml').write_text('<modules><load module="mod_commands"/></modules>')
@@ -462,10 +483,10 @@ fs_preflight
 
     def fresh_configuration_source(self):
         app = self.root / 'app'
-        legacy = app / 'public/app/switch/resources/conf'
-        legacy.mkdir(parents=True)
-        (legacy / 'freeswitch.xml').write_text('<document/>')
-        (legacy / 'vars.xml').write_text('<include>fresh defaults</include>')
+        defaults = app / 'resources/freeswitch_conf'
+        defaults.mkdir(parents=True)
+        (defaults / 'freeswitch.xml').write_text('<document/>')
+        (defaults / 'vars.xml').write_text('<include>fresh defaults</include>')
         canonical = app / 'resources/autoload_configs'
         canonical.mkdir(parents=True)
         (canonical / 'modules.conf.xml').write_text('<modules><load module="mod_commands"/></modules>')

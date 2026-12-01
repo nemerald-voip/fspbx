@@ -17,12 +17,15 @@ class InstallSchema
 
     public function ensureSchemas(): void
     {
+        $this->ensureDomainsSchema();
         $this->ensureMenuSchema();
+        $this->ensurePhoneNumbersSchema();
         $this->ensureExtensionsSchema();
         $this->ensureRingGroupsSchema();
         $this->ensureIvrMenusSchema();
         $this->ensureFollowMeSchema();
         $this->ensureAccessControlsSchema();
+        $this->ensureEventGuardLogsSchema();
         $this->ensureBasicQueuesSchema();
         $this->ensureConferenceCentersSchema();
         $this->ensureConferencesSchema();
@@ -60,6 +63,70 @@ class InstallSchema
         $this->seedActiveCallPermissions();
     }
 
+    public function ensureDomainsSchema(): void
+    {
+        if (Schema::hasTable('v_domains')) {
+            return;
+        }
+
+        Schema::create('v_domains', function (Blueprint $table) {
+            $table->uuid('domain_uuid')->primary();
+            $table->uuid('domain_parent_uuid')->nullable();
+            $table->text('domain_name')->nullable();
+            $table->boolean('domain_enabled')->nullable();
+            $table->text('domain_description')->nullable();
+            $this->addAuditColumns($table);
+        });
+    }
+
+    public function ensurePhoneNumbersSchema(): void
+    {
+        if (Schema::hasTable('v_destinations')) {
+            return;
+        }
+
+        Schema::create('v_destinations', function (Blueprint $table) {
+            $table->uuid('domain_uuid')->nullable();
+            $table->uuid('destination_uuid')->primary();
+            $table->uuid('dialplan_uuid')->nullable();
+            $table->uuid('fax_uuid')->nullable();
+            $table->uuid('user_uuid')->nullable();
+            $table->uuid('group_uuid')->nullable();
+            $table->text('destination_type')->nullable();
+            $table->text('destination_number')->nullable();
+            $table->text('destination_trunk_prefix')->nullable();
+            $table->text('destination_area_code')->nullable();
+            $table->text('destination_prefix')->nullable();
+            $table->text('destination_condition_field')->nullable();
+            $table->text('destination_number_regex')->nullable();
+            $table->text('destination_caller_id_name')->nullable();
+            $table->text('destination_caller_id_number')->nullable();
+            $table->text('destination_cid_name_prefix')->nullable();
+            $table->text('destination_context')->nullable();
+            $table->text('destination_record')->nullable();
+            $table->text('destination_hold_music')->nullable();
+            $table->text('destination_distinctive_ring')->nullable();
+            $table->text('destination_accountcode')->nullable();
+            $table->rawColumn('destination_type_voice', 'numeric')->nullable();
+            $table->rawColumn('destination_type_fax', 'numeric')->nullable();
+            $table->rawColumn('destination_type_emergency', 'numeric')->nullable();
+            $table->rawColumn('destination_type_text', 'numeric')->nullable();
+            $table->json('destination_conditions')->nullable();
+            $table->json('destination_actions')->nullable();
+            $table->text('destination_app')->nullable();
+            $table->text('destination_data')->nullable();
+            $table->text('destination_alternate_app')->nullable();
+            $table->text('destination_alternate_data')->nullable();
+            $table->rawColumn('destination_order', 'numeric')->nullable();
+            $table->text('destination_enabled')->nullable();
+            $table->text('destination_description')->nullable();
+            $table->timestampTz('insert_date', null)->nullable();
+            $table->uuid('insert_user')->nullable();
+            $table->timestampTz('update_date', null)->nullable();
+            $table->uuid('update_user')->nullable();
+        });
+    }
+
     public function ensureAccessControlsSchema(): void
     {
         if (! Schema::hasTable('v_access_controls')) {
@@ -82,6 +149,28 @@ class InstallSchema
                 $this->addAuditColumns($table);
             });
         }
+    }
+
+    public function ensureEventGuardLogsSchema(): void
+    {
+        if (Schema::hasTable('v_event_guard_logs')) {
+            return;
+        }
+
+        Schema::create('v_event_guard_logs', function (Blueprint $table) {
+            $table->uuid('event_guard_log_uuid')->primary();
+            $table->text('hostname')->nullable();
+            $table->timestampTz('log_date', null)->nullable();
+            $table->text('filter')->nullable();
+            $table->text('ip_address')->nullable();
+            $table->text('extension')->nullable();
+            $table->text('user_agent')->nullable();
+            $table->text('log_status')->nullable();
+            $table->timestampTz('insert_date', null)->nullable();
+            $table->uuid('insert_user')->nullable();
+            $table->timestampTz('update_date', null)->nullable();
+            $table->uuid('update_user')->nullable();
+        });
     }
 
     public function ensureBasicQueuesSchema(): void
@@ -675,6 +764,17 @@ class InstallSchema
 
     public function ensureSipProfilesSchema(): void
     {
+        if (! Schema::hasTable('v_sofia_global_settings')) {
+            Schema::create('v_sofia_global_settings', function (Blueprint $table) {
+                $table->uuid('sofia_global_setting_uuid')->primary();
+                $table->text('global_setting_name')->nullable();
+                $table->text('global_setting_value')->nullable();
+                $table->boolean('global_setting_enabled')->nullable();
+                $table->text('global_setting_description')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
         if (! Schema::hasTable('v_sip_profiles')) {
             Schema::create('v_sip_profiles', function (Blueprint $table) {
                 $table->uuid('sip_profile_uuid')->primary();
@@ -1364,6 +1464,20 @@ class InstallSchema
                 $table->uuid('update_user')->nullable();
 
                 $table->index(['domain_uuid', 'extension']);
+            });
+        }
+
+        if (!Schema::hasTable('v_extension_settings')) {
+            Schema::create('v_extension_settings', function (Blueprint $table) {
+                $table->uuid('extension_setting_uuid')->primary();
+                $table->uuid('domain_uuid')->nullable();
+                $table->uuid('extension_uuid')->nullable();
+                $table->text('extension_setting_type')->nullable();
+                $table->text('extension_setting_name')->nullable();
+                $table->text('extension_setting_value')->nullable();
+                $table->boolean('extension_setting_enabled')->nullable();
+                $table->text('extension_setting_description')->nullable();
+                $this->addAuditColumns($table);
             });
         }
 

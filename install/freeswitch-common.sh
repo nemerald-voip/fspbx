@@ -391,13 +391,13 @@ fs_build_dependencies() {
 
 fs_seed_configuration() {
     [[ "$FRESH_INSTALL" == true ]] || return 0
-    local source="$FS_APP_DIR/public/app/switch/resources/conf" target="$FS_CONF_DIR" entry
+    local source="$FS_APP_DIR/resources/freeswitch_conf" target="$FS_CONF_DIR" entry
     [[ -f "$source/freeswitch.xml" ]] || fs_die 'FS PBX default configuration is missing.'
     if [[ "$FS_REINSTALL" == true ]]; then
         target="$FS_BACKUP_DIR/fresh-config"
     fi
     mkdir -p "$target"
-    # Include hidden files, but never restore the obsolete legacy autoload tree.
+    # Autoload configuration comes from its own resource directory.
     while IFS= read -r -d '' entry; do
         [[ $(basename "$entry") == autoload_configs ]] && continue
         cp -a -- "$entry" "$target/"

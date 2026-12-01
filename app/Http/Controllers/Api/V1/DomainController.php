@@ -386,7 +386,7 @@ class DomainController extends Controller
 
         $domain = Domain::where('domain_uuid', $domain_uuid)->firstOrFail();
 
-        $inputs = $request->validated();
+        $inputs = $request->updatesFor($domain);
 
         try {
             DB::transaction(function () use ($domain, $inputs) {

@@ -59,7 +59,7 @@ Access rules:
 
 <RequestSchema
   title={"Body"}
-  body={{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"domain_description":{"type":"string","description":"A human-friendly label for the domain. Must not be greater than 255 characters.","example":"BluePeak Solutions"},"domain_name":{"type":"string","description":"The domain name (lowercase). Must not be greater than 255 characters.","example":"10001.fspbx.com"},"domain_enabled":{"type":"boolean","description":"Whether the domain is enabled.","example":false}},"required":["domain_description"]}}}}}
+  body={{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"domain_description":{"type":"string","description":"A human-friendly label for the domain. Must not be greater than 255 characters.","example":"BluePeak Solutions"},"domain_name":{"type":"string","description":"If supplied, this must match the current domain name. Must not be greater than 255 characters.","example":"10001.fspbx.com"},"domain_enabled":{"type":"boolean","description":"Whether the domain is enabled.","example":false}},"required":["domain_description"]}}}}}
 >
   
 </RequestSchema>
@@ -71,6 +71,3 @@ Access rules:
 >
   
 </StatusCodes>
-
-
-      

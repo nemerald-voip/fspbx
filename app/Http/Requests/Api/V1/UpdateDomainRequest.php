@@ -20,7 +20,7 @@ class UpdateDomainRequest extends InternalUpdateDomainRequest
                 'example' => 'BluePeak Solutions',
             ],
             'domain_name' => [
-                'description' => 'The domain name (lowercase).',
+                'description' => 'If supplied, this must match the current domain name.',
                 'example' => '10001.fspbx.com',
             ],
             'domain_enabled' => [

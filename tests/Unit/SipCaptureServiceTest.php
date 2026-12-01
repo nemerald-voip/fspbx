@@ -4,9 +4,11 @@ namespace Tests\Unit;
 
 use App\Models\SipProfiles;
 use App\Services\DialplanService;
+use App\Services\Install\InstallSchema;
 use App\Services\SofiaProfileRuntimeService;
 use App\Services\SipCaptureService;
 use App\Services\SwitchVariableService;
+use Database\Seeders\SipProfileDefaultsSeeder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +17,34 @@ use Tests\TestCase;
 
 class SipCaptureServiceTest extends TestCase
 {
+    public function test_install_defaults_preserve_a_custom_capture_server_when_profiles_already_exist(): void
+    {
+        $this->withSqliteDatabase(function () {
+            app(InstallSchema::class)->ensureSipProfilesSchema();
+            DB::table('v_sip_profiles')->insert([
+                'sip_profile_uuid' => '11111111-1111-4111-8111-111111111111',
+                'sip_profile_name' => 'internal',
+            ]);
+            $collector = [
+                'sofia_global_setting_uuid' => '22222222-2222-4222-8222-222222222222',
+                'global_setting_name' => 'capture-server',
+                'global_setting_value' => 'tcp:collector.example.test:9070',
+                'global_setting_enabled' => true,
+            ];
+            DB::table('v_sofia_global_settings')->insert($collector);
+
+            $this->seed(SipProfileDefaultsSeeder::class);
+            $this->seed(SipProfileDefaultsSeeder::class);
+
+            $this->assertDatabaseHas('v_sofia_global_settings', $collector);
+            $this->assertDatabaseHas('v_sofia_global_settings', [
+                'global_setting_name' => 'max-reg-threads', 'global_setting_value' => '8',
+            ]);
+            $this->assertDatabaseCount('v_sofia_global_settings', 6);
+            $this->assertDatabaseCount('v_sip_profiles', 1);
+        });
+    }
+
     public function test_it_builds_the_homer_hep_three_capture_server_value(): void
     {
         $service = $this->service();

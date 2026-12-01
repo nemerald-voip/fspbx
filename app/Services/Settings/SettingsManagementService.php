@@ -87,17 +87,25 @@ class SettingsManagementService
             ));
 
         $matchedDomainUuids = [];
+        $renderedArrayOverrides = [];
 
-        $rows = $defaults->flatMap(function (DefaultSettings $default) use ($domainByKey, $arrayDomainRowsByKey, &$matchedDomainUuids) {
+        $rows = $defaults->flatMap(function (DefaultSettings $default) use ($domainByKey, $arrayDomainRowsByKey, &$matchedDomainUuids, &$renderedArrayOverrides) {
             if ($this->isArraySetting($default->default_setting_name)) {
-                $overrides = $arrayDomainRowsByKey->get($this->arraySettingKey(
+                $key = $this->arraySettingKey(
                     $default->default_setting_category,
                     $default->default_setting_subcategory
-                ), collect());
+                );
+                $overrides = $arrayDomainRowsByKey->get($key, collect());
 
                 if ($overrides->isEmpty()) {
                     return [$this->serializeEffectiveRow($default, null)];
                 }
+
+                if (isset($renderedArrayOverrides[$key])) {
+                    return [];
+                }
+
+                $renderedArrayOverrides[$key] = true;
 
                 return $overrides->map(function (DomainSettings $override) use ($default, &$matchedDomainUuids) {
                     $matchedDomainUuids[] = $override->domain_setting_uuid;

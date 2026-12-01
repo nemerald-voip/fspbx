@@ -152,7 +152,6 @@
 
 		if (not mailsent == 1) then
 			--Send inbound SMS via email delivery
-			-- This is legacy code retained for backwards compatibility.  See /var/www/fusionpbx/app/sms/sms_email.php for current.
 			if (domain_uuid == nil) then
 				--get the domain_uuid using the domain name required for multi-tenant
 					if (domain_name ~= nil) then

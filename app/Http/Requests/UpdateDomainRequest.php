@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Domain;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 
 class UpdateDomainRequest extends FormRequest
 {
@@ -60,22 +62,22 @@ class UpdateDomainRequest extends FormRequest
         ];
     }
 
-    protected function prepareForValidation(): void
+    public function updatesFor(Domain $domain): array
     {
-        $name = $this->input('domain_name');
-
-        if ($name !== null) {
-            $this->merge([
-                'domain_name'    => strtolower(trim($name))
-            ]);
+        $name = $this->validated('domain_name');
+        if ($name !== null && strcasecmp($name, (string) $domain->domain_name) !== 0) {
+            throw ValidationException::withMessages(['domain_name' => __('Read only')]);
         }
 
-        $this->merge([
-            'domain_enabled' => filter_var(
-                $this->input('domain_enabled', true),
-                FILTER_VALIDATE_BOOLEAN,
-                FILTER_NULL_ON_FAILURE
-            ),
-        ]);
+        return $this->safe()->only(['domain_description', 'domain_enabled']);
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('domain_enabled')) {
+            $this->merge([
+                'domain_enabled' => filter_var($this->input('domain_enabled'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
+            ]);
+        }
     }
 }

@@ -23,8 +23,9 @@ mod_theora mod_gsmopen mod_khomp mod_portaudio mod_skypopen mod_unicall
 mod_cdr_mongodb mod_event_zmq mod_radius_cdr mod_rayo mod_portaudio_stream
 mod_ssml mod_python mod_yaml mod_raven mod_xml_radius
 """.split())
-# BroadVoice is deliberately omitted from FS PBX installs as well.
-EXCLUDED_MODULES = RETIRED_MODULES | {"mod_bv"}
+# BroadVoice binaries are also retired. FIFO is omitted from builds and autoload.
+RETIRED_BINARIES = RETIRED_MODULES | {"mod_bv"}
+EXCLUDED_MODULES = RETIRED_BINARIES | {"mod_fifo"}
 
 # Modules installed separately from the FreeSWITCH source tree.
 EXTERNAL_MODULES = {"mod_bcg729"}
@@ -181,7 +182,7 @@ def prune_retired(conf):
 
 
 def retire_binaries(module_dir):
-    for name in EXCLUDED_MODULES:
+    for name in RETIRED_BINARIES:
         path = Path(module_dir) / (name + ".so")
         if path.is_file() or path.is_symlink():
             path.unlink()

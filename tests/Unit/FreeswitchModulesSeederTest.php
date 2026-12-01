@@ -88,9 +88,9 @@ class FreeswitchModulesSeederTest extends TestCase
                 // The captured legacy catalog remains unchanged; only logger order differs.
                 $row['module_order'] = 400;
             }
-            if (str_starts_with($module->module_name, 'mod_say_') && $module->module_name !== 'mod_say_en') {
+            if ($module->module_name === 'mod_fifo' || (str_starts_with($module->module_name, 'mod_say_') && $module->module_name !== 'mod_say_en')) {
                 $this->assertSame('false', $row['module_enabled']);
-                // Normalize the intentional opt-in change for the historical catalog comparison.
+                // These modules were enabled in the historical catalog.
                 $row['module_enabled'] = 'true';
             }
             // Reconstruct the redundant field only for the immutable legacy snapshot comparison.
@@ -117,7 +117,7 @@ class FreeswitchModulesSeederTest extends TestCase
         $this->assertSame(['mod_say_en'], $speechModules);
         $expectedAutoload = array_values(array_filter(
             $baseline['autoload'],
-            fn ($name) => ! str_starts_with($name, 'mod_say_') || $name === 'mod_say_en'
+            fn ($name) => $name !== 'mod_fifo' && (! str_starts_with($name, 'mod_say_') || $name === 'mod_say_en')
         ));
         sort($autoload);
         $this->assertSame($expectedAutoload, $autoload);

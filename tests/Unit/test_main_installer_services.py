@@ -31,6 +31,10 @@ class MainInstallerServiceTests(unittest.TestCase):
         script = (helpers + r'''
 cd "$FIXTURE/app" || exit 98
 sudo() {
+    if [[ "$*" == 'systemctl restart event_guard' ]]; then
+        printf 'event_guard restart\n' >> "$FIXTURE/commands"
+        return "${EVENT_GUARD_EXIT:-0}"
+    fi
     if [[ "$1" != cp ]]; then
         echo "Unexpected early service action: $*" >&2
         return 91
@@ -60,7 +64,7 @@ sleep() { return 0; }
     def test_new_install_loads_templates_and_reaches_final_setup_without_starting_workers(self):
         result = self.run_final_stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual((self.root / 'commands').read_text(), 'initial-seed\n')
+        self.assertEqual((self.root / 'commands').read_text(), 'initial-seed\nevent_guard restart\n')
         self.assertIn('All installation tasks completed successfully!', result.stdout)
         for path in (self.app / 'install').iterdir():
             self.assertEqual((self.config / path.name).read_bytes(), path.read_bytes())
@@ -81,7 +85,14 @@ sleep() { return 0; }
     def test_failed_initial_setup_does_not_report_installation_success(self):
         result = self.run_final_stage(SEED_EXIT='17')
         self.assertEqual(result.returncode, 1)
+        self.assertEqual((self.root / 'commands').read_text(), 'initial-seed\n')
         self.assertIn('Error occurred during database seeding', result.stdout)
+        self.assertNotIn('All installation tasks completed successfully!', result.stdout)
+
+    def test_event_guard_start_failure_stops_installation(self):
+        result = self.run_final_stage(EVENT_GUARD_EXIT='1')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Error occurred while starting event_guard service.', result.stdout)
         self.assertNotIn('All installation tasks completed successfully!', result.stdout)
 
     def test_configuration_copy_failure_stops_before_final_setup(self):

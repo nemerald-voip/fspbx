@@ -18,7 +18,6 @@
 
 		<!-- Applications -->
 		<load module="mod_callcenter"/>
-		<load module="mod_fifo"/>
 		<load module="mod_sms"/>
 		<load module="mod_fsv"/>
 		<load module="mod_esf"/>

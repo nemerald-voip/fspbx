@@ -59,15 +59,8 @@ class SwitchVariablesSeeder extends Seeder
 
     private function templateVariables(): array
     {
-        $sources = [
-            '/usr/share/examples/fusionpbx/resources/templates/conf/vars.xml',
-            '/usr/local/share/fusionpbx/resources/templates/conf/vars.xml',
-            '/usr/local/www/fusionpbx/app/switch/resources/conf/vars.xml',
-            '/var/www/fusionpbx/app/switch/resources/conf/vars.xml',
-            public_path('app/switch/resources/conf/vars.xml'),
-        ];
-        $source = collect($sources)->first(fn ($path) => is_file($path));
-        $xml = $source ? simplexml_load_file($source, options: LIBXML_NONET) : false;
+        $source = resource_path('freeswitch_conf/vars.xml');
+        $xml = is_file($source) ? simplexml_load_file($source, options: LIBXML_NONET) : false;
         if ($xml === false || !count($xml->{'X-PRE-PROCESS'})) {
             throw new RuntimeException('Unable to load the FreeSWITCH variable defaults from vars.xml.');
         }

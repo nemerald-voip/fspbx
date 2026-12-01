@@ -695,23 +695,6 @@ else
     exit 1
 fi
 
-# Restart event_guard service
-sudo service event_guard stop
-if [ $? -eq 0 ]; then
-    print_success "event_guard service stopped successfully."
-else
-    print_error "Error occurred while stopping event_guard service."
-    exit 1
-fi
-
-sudo service event_guard start
-if [ $? -eq 0 ]; then
-    print_success "event_guard service started successfully."
-else
-    print_error "Error occurred while starting event_guard service."
-    exit 1
-fi
-
 # Copy Redis configuration
 sudo cp install/redis.conf /etc/redis/redis.conf
 if [ $? -eq 0 ]; then
@@ -761,12 +744,14 @@ print_success "Seeding the database and configuring FS PBX..."
 # Navigate to Laravel project directory
 cd /var/www/fspbx
 # Run Laravel's initial seed command
-php artisan fspbx:initial-seed
-
-# Check if the command was successful
-if [ $? -eq 0 ]; then
-    print_success "All installation tasks completed successfully!"
-else
+if ! php artisan fspbx:initial-seed; then
     print_error "Error occurred during database seeding and FS PBX configuration."
     exit 1
 fi
+
+# The native installer creates the log table before Event Guard starts consuming events.
+if ! sudo systemctl restart event_guard; then
+    print_error "Error occurred while starting event_guard service."
+    exit 1
+fi
+print_success "All installation tasks completed successfully!"

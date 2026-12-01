@@ -31,14 +31,6 @@ class RecommendedSettingsSeeder extends Seeder
                 'default_setting_description'   => "Options: multiple, single",
             ],
             [
-                'default_setting_category'      => 'destinations',
-                'default_setting_subcategory'   => 'select_mode',
-                'default_setting_name'          => 'text',
-                'default_setting_value'         => "dynamic",
-                'default_setting_enabled'       => true,
-                'default_setting_description'   => "Options: default, dynamic",
-            ],
-            [
                 'default_setting_category'      => 'email',
                 'default_setting_subcategory'   => 'email_company_address',
                 'default_setting_name'          => 'text',

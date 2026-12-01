@@ -221,6 +221,22 @@ class DomainSwitchAuthorizationTest extends TestCase
         $this->assertCurrentAccount(self::A);
     }
 
+    public function test_legacy_account_picker_filters_the_current_users_accounts(): void
+    {
+        $this->permissions('domain_select');
+        $this->grant(self::B);
+        DB::table('v_domains')->where('domain_uuid', self::B)->update(['domain_description' => 'Sales & Support']);
+        app(SessionDomainService::class)->refreshForUser(Auth::user());
+
+        $this->getJson('/domains/filter/')->assertOk()->assertJsonCount(2);
+        $this->getJson('/domains/filter/?search=SALES%20%26')->assertOk()->assertExactJson([[
+            'domain_uuid' => self::B, 'domain_name' => self::B.'.invalid', 'domain_description' => 'Sales & Support',
+        ]]);
+        $this->getJson('/domains/filter/?search='.self::C)->assertOk()->assertExactJson([]);
+        $this->permissions();
+        $this->getJson('/domains/filter/')->assertForbidden();
+    }
+
     /** @dataProvider methods */
     public function test_an_unauthorized_switch_cannot_bypass_holiday_ownership(string $method): void
     {
