@@ -3,7 +3,10 @@
 namespace App\Console\Commands\Updates;
 
 use App\Models\Dialplans;
+use App\Models\Domain;
 use App\Models\FusionCache;
+use App\Services\DialplanProvisioningService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
@@ -36,10 +39,12 @@ class Update0942
             return false;
         }
 
-        // Remove Dialplans records where dialplan_number equals "*925" and their associated dialplan_details
-        $this->removeDialplans();
-
-        $this->runUpgradeDefaults();
+        DB::transaction(function () {
+            $this->removeDialplans();
+            $service = app(DialplanProvisioningService::class);
+            Domain::query()->eachById(fn (Domain $domain) => $service->importTemplates($domain, [$this->filePath, $this->filePath2]));
+        });
+        FusionCache::clear('dialplan.*');
 
         return true;
     }
@@ -87,15 +92,5 @@ class Update0942
                 $dialplan->delete();
             }
         }
-
-        //clear fusionpbx cache
-        FusionCache::clear("dialplan.*");
-    }
-
-    private function runUpgradeDefaults()
-    {
-        echo "Running upgrade defaults script...";
-        shell_exec("cd /var/www/fspbx && /usr/bin/php /var/www/fspbx/public/core/upgrade/upgrade.php > /dev/null 2>&1");
-        echo "Upgrade defaults executed successfully.";
     }
 }

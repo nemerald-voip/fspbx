@@ -32,6 +32,11 @@ class DialplanProvisioningService
             return;
         }
 
+        $this->importTemplates($domain, $xmlFiles, skipInvalid: true);
+    }
+
+    public function importTemplates(Domain $domain, array $xmlFiles, bool $skipInvalid = false): void
+    {
         // Get app_uuids already present for this domain (or global)
         $existingAppUuids = Dialplans::query()
             ->where(function ($q) use ($domain) {
@@ -55,6 +60,9 @@ class DialplanProvisioningService
                     $insertDetails
                 );
             } catch (\Throwable $e) {
+                if (!$skipInvalid) {
+                    throw $e;
+                }
                 logger(
                     'DialplanProvisioningService: failed to parse template ' . $xmlFile . ' - ' .
                     $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine()
@@ -95,7 +103,7 @@ class DialplanProvisioningService
     ): void {
         $xmlString = File::get($xmlFile);
         if (!$xmlString) {
-            return;
+            throw new \UnexpectedValueException("Empty dialplan template: {$xmlFile}");
         }
 
         // PIN length – configurable if you want
@@ -107,14 +115,14 @@ class DialplanProvisioningService
 
         /** @var SimpleXMLElement|false $xml */
         $xml = simplexml_load_string($xmlString);
-        if (!$xml) {
-            return;
+        if ($xml === false || $xml->getName() !== 'extension') {
+            throw new \UnexpectedValueException("Invalid dialplan extension: {$xmlFile}");
         }
 
         $dialplan = json_decode(json_encode($xml), true);
 
         if (empty($dialplan) || !isset($dialplan['@attributes'])) {
-            return;
+            throw new \UnexpectedValueException("Missing dialplan attributes: {$xmlFile}");
         }
 
         $attrs   = $dialplan['@attributes'];

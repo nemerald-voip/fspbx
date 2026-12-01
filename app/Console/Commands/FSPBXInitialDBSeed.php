@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Install\BundledAppCatalog;
 use App\Services\Install\InstallSchema;
+use App\Services\DialplanProvisioningService;
 use Database\Seeders\AccessControlSeeder;
 use Database\Seeders\ConferenceDefaultsSeeder;
 use Database\Seeders\DeviceCatalogSeeder;
@@ -36,14 +38,12 @@ class FSPBXInitialDBSeed extends Command
         $this->info('Seeding Database ...');
         $installSchema = app(InstallSchema::class);
 
-        // Step 1: Run Upgrade Schema
-        $this->runUpgradeSchema();
+        $catalog = app(BundledAppCatalog::class);
         $this->info("Ensuring FS PBX install schemas...");
+        $catalog->createTables();
         $installSchema->ensureSchemas();
         $this->info("FS PBX install schemas are ready.");
 
-        // Directory settings belong to FS PBX and must exist before any legacy
-        // domain/default upgrades, without requiring a running FreeSWITCH.
         $this->info('Initializing FreeSWITCH directory settings...');
         if ($this->call('db:seed', ['--class' => FreeswitchSettingsSeeder::class, '--force' => true]) !== self::SUCCESS) {
             return self::FAILURE;
@@ -74,6 +74,8 @@ class FSPBXInitialDBSeed extends Command
             return self::FAILURE;
         }
 
+        $catalog->seedDefaults($installSchema);
+
         // Step 2: Create the Admin Domain
         $domain = Domain::firstOrCreate(
             ['domain_name' => 'admin.localhost'],
@@ -82,8 +84,8 @@ class FSPBXInitialDBSeed extends Command
 
         $this->info("Domain 'admin.localhost' created successfully.");
 
-        // Step 3: Run Upgrade Domains after creating domain
-        $this->runUpgradeDomains();
+        // Also finish provisioning a domain left by an interrupted install.
+        app(DialplanProvisioningService::class)->bootstrapForDomain($domain);
 
         // Step 4: Create or Update Superadmin User
         $username = "fspbx@fspbx.com";
@@ -135,8 +137,6 @@ class FSPBXInitialDBSeed extends Command
         // Ensure default user settings are present
         $this->createUserSettings($user, $domain->domain_uuid);
 
-        // Step 6: Run Upgrade Defaults
-        $this->runUpgradeDefaults();
         if ($this->call('db:seed', ['--class' => SwitchVariablesSeeder::class, '--force' => true]) !== self::SUCCESS) {
             return self::FAILURE;
         }
@@ -196,9 +196,6 @@ class FSPBXInitialDBSeed extends Command
         Artisan::call('version:set', ['version' => config('version.release'), '--force' => true]);
         Artisan::call('config:cache');
         $this->info("App version is " . config('version.release') . ".");
-
-        $this->runUpgradeDefaults();
-        $this->runUpgradeDomains();
 
         // Step 18: Run Recommended Settings Seeder
         $this->info("Seeding recommended settings...");
@@ -391,27 +388,6 @@ class FSPBXInitialDBSeed extends Command
         }
 
         $this->info("Supervisor processes restarted successfully.");
-    }
-
-    private function runUpgradeSchema()
-    {
-        $this->info("Running upgrade schema script...");
-        shell_exec("cd /var/www/fspbx && php /var/www/fspbx/public/core/upgrade/upgrade_schema.php > /dev/null 2>&1");
-        $this->info("Upgrade schema executed successfully.");
-    }
-
-    private function runUpgradeDefaults()
-    {
-        $this->info("Running upgrade defaults script...");
-        shell_exec("cd /var/www/fspbx && /usr/bin/php /var/www/fspbx/public/core/upgrade/upgrade.php > /dev/null 2>&1");
-        $this->info("Upgrade defaults executed successfully.");
-    }
-
-    private function runUpgradeDomains()
-    {
-        $this->info("Running upgrade domains script...");
-        shell_exec("cd /var/www/fspbx/public && /usr/bin/php /var/www/fspbx/public/core/upgrade/upgrade_domains.php > /dev/null 2>&1");
-        $this->info("Upgrade domains executed successfully.");
     }
 
     private function installFrontendAssets()

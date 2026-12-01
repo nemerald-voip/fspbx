@@ -16,9 +16,6 @@ class Update0940
         // Enable and restart required systemd services
         $this->enableAndRestartServices(['email_queue', 'fax_queue', 'event_guard']);
 
-        // Run the upgrade script
-        $this->executeUpgradeScript();
-
         return true;
     }
 
@@ -58,18 +55,4 @@ class Update0940
         }
     }
 
-    /**
-     * Execute the FreePBX upgrade script.
-     */
-    protected function executeUpgradeScript()
-    {
-        echo "🚀 Running FS PBX upgrade script...\n";
-        $output = shell_exec("cd /var/www/fspbx && /usr/bin/php /var/www/fspbx/public/core/upgrade/upgrade.php > /dev/null 2>&1");
-
-        if ($output === null) {
-            echo "✅ FS PBX upgrade script executed successfully.\n";
-        } else {
-            echo "⚠️ FS PBX upgrade script may have encountered an issue. Check logs for details.\n";
-        }
-    }
 }

@@ -1730,7 +1730,7 @@ SQL);
         $this->seedPermissions($this->activeCallPermissions(), 'Active Calls', self::ACTIVE_CALLS_APP_UUID);
     }
 
-    private function seedPermissions(array $permissions, string $applicationName, string $appUuid): void
+    public function seedPermissions(array $permissions, string $applicationName, string $appUuid): void
     {
         if (!Schema::hasTable('v_permissions')) {
             return;
@@ -1744,6 +1744,7 @@ SQL);
             ->pluck('permission_name')
             ->all();
 
+        $hasApplicationUuid = Schema::hasColumn('v_permissions', 'application_uuid');
         $permissionRows = [];
         foreach ($permissionNames as $permissionName) {
             if (in_array($permissionName, $existingPermissions, true)) {
@@ -1757,7 +1758,7 @@ SQL);
                 'insert_date' => $now,
             ];
 
-            if (Schema::hasColumn('v_permissions', 'application_uuid')) {
+            if ($hasApplicationUuid) {
                 $row['application_uuid'] = $appUuid;
             }
 
@@ -1773,7 +1774,8 @@ SQL);
         }
 
         $groups = DB::table('v_groups')
-            ->whereIn('group_name', ['superadmin', 'admin', 'user', 'agent'])
+            ->when(Schema::hasColumn('v_groups', 'domain_uuid'), fn ($query) => $query->whereNull('domain_uuid'))
+            ->whereIn('group_name', array_unique(array_merge(...array_values($permissions))))
             ->pluck('group_uuid', 'group_name');
 
         if ($groups->isEmpty()) {
@@ -1786,6 +1788,7 @@ SQL);
             ->get(['group_uuid', 'permission_name'])
             ->mapWithKeys(fn ($row) => [$row->group_uuid . '|' . $row->permission_name => true]);
 
+        $hasDomainUuid = Schema::hasColumn('v_group_permissions', 'domain_uuid');
         $groupPermissionRows = [];
         foreach ($permissions as $permissionName => $groupNames) {
             foreach ($groupNames as $groupName) {
@@ -1804,7 +1807,7 @@ SQL);
                     'insert_date' => $now,
                 ];
 
-                if (Schema::hasColumn('v_group_permissions', 'domain_uuid')) {
+                if ($hasDomainUuid) {
                     $row['domain_uuid'] = null;
                 }
 
