@@ -278,8 +278,9 @@ class UpdateApp extends Command
             $this->executeCommand('composer install --no-interaction', 300);
         }
 
-        // Cache config and routes
-        $this->executeCommand('php artisan config:cache');
+        // Let config:cache read the installed VERSION written to .env by version:set.
+        // The updater may have inherited the previous version during the Laravel upgrade.
+        $this->executeCommand('env -u VERSION php artisan config:cache');
 
         // Optional module updates must never block the application update.
         try {
