@@ -237,7 +237,7 @@ class UpdateApp extends Command
             '2.2.2' => Update222::class,
             '2.2.5' => Update225::class,
             '2.3.2' => Update232::class,
-            ...(version_compare($downloadedVersion, '2.3.3', '>=') ? ['2.3.3' => Update233::class] : []),
+            '2.3.3' => Update233::class,
             // Add more versions as needed
         ];
 
