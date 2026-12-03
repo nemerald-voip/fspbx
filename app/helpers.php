@@ -1940,6 +1940,7 @@ if (!function_exists('buildDestinationAction')) {
                     'line' => '1',
                     'speed_dial' => '2',
                     'park' => '8',
+                    'dtmf' => '10',
                     'blf', 'check_voicemail' => '3',
                     '' => '0',
                     default => $t,

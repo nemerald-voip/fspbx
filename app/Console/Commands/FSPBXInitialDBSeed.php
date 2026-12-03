@@ -183,7 +183,10 @@ class FSPBXInitialDBSeed extends Command
 
         // Step 11: Create FS PBX menu
         $this->info("Creating FS PBX menu...");
-        Artisan::call('menu:create-fspbx');
+        if ($this->callSilent('menu:create-fspbx') !== self::SUCCESS) {
+            $this->error('Failed to create the FS PBX menu.');
+            return self::FAILURE;
+        }
         $this->info("Created FS PBX menu...");
 
         // Step 12: Run Provision Template seeder

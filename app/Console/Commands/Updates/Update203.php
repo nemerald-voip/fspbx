@@ -4,7 +4,6 @@ namespace App\Console\Commands\Updates;
 
 use App\Services\RingotelApiService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -188,28 +187,11 @@ class Update203
     private function updateGrandstreamSystemRing(bool $dryRun): bool
     {
         if ($dryRun) {
-            echo "Would replace the invalid Grandstream system ring default of 0 in the settings catalog and database.\n";
+            echo "Would replace the invalid Grandstream system ring default of 0 in the database.\n";
             return true;
         }
 
         try {
-            $path = public_path('app/grandstream/app_config.php');
-            if (File::exists($path)) {
-                $body = File::get($path);
-                // Patch only the shipped invalid value; retain every other catalog entry.
-                $pattern = '~(\[\x27default_setting_subcategory\x27\] = "grandstream_system_ring";\s*\$apps\[\$x\]\[\x27default_settings\x27\]\[\$y\]\[\x27default_setting_name\x27\] = "text";\s*\$apps\[\$x\]\[\x27default_settings\x27\]\[\$y\]\[\x27default_setting_value\x27\] = )"0";~';
-                $updatedBody = preg_replace($pattern, '${1}"f1=440,f2=480,c=200/400;";', $body, 1, $count);
-                if ($updatedBody === null) {
-                    throw new \RuntimeException('Could not patch the Grandstream system ring definition.');
-                }
-                if ($count > 0) {
-                    if (File::put($path, $updatedBody) !== strlen($updatedBody)) {
-                        throw new \RuntimeException('Could not write the Grandstream settings catalog.');
-                    }
-                    echo "Grandstream system ring catalog default corrected.\n";
-                }
-            }
-
             // Preserve enabled flags, UUIDs, tenant overrides, and custom tone patterns.
             $updated = DB::table('v_default_settings')
                 ->where('default_setting_category', 'provision')

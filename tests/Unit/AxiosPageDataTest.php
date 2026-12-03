@@ -125,6 +125,29 @@ class AxiosPageDataTest extends TestCase
         $this->assertNull($data['data'][0]['ldap_directory_name']);
     }
 
+    public function test_users_list_shows_account_location_memberships_with_location_view_permission(): void
+    {
+        $this->createUsers();
+        DB::table('locations')->insert([
+            ['location_uuid' => 'west', 'domain_uuid' => 'account-a', 'name' => 'West'],
+            ['location_uuid' => 'east', 'domain_uuid' => 'account-a', 'name' => 'East'],
+            ['location_uuid' => 'foreign-office', 'domain_uuid' => 'account-b', 'name' => 'Other account'],
+        ]);
+        $user = \App\Models\User::findOrFail('local');
+        $user->locations()->attach(['west', 'foreign-office', 'east']);
+
+        $controller = new UserController();
+        $this->permissions('user_view', 'location_view');
+        $data = $controller->getData($this->request('/api/users/data'))->getData(true);
+        $locations = array_column($data['data'], 'locations', 'user_uuid');
+        $this->assertSame(['East', 'West'], array_column($locations['local'], 'name'));
+        $this->assertSame([], $locations['ldap']);
+
+        $this->permissions('user_view');
+        $data = $controller->getData($this->request('/api/users/data'))->getData(true);
+        $this->assertNull(array_column($data['data'], 'locations', 'user_uuid')['local']);
+    }
+
     public function test_business_hours_json_is_tenant_scoped_sorted_and_paginated(): void
     {
         Schema::create('business_hours', function (Blueprint $table) {
@@ -181,6 +204,8 @@ class AxiosPageDataTest extends TestCase
             'v_user_settings' => ['user_uuid', 'user_setting_category', 'user_setting_subcategory', 'user_setting_value'],
             'v_user_groups' => ['user_group_uuid', 'user_uuid', 'domain_uuid', 'group_uuid', 'group_name'],
             'v_groups' => ['group_uuid', 'group_name', 'group_level'],
+            'locations' => ['location_uuid', 'domain_uuid', 'name'],
+            'locationables' => ['location_uuid', 'locationable_type', 'locationable_id'],
             'ldap_directories' => ['directory_uuid', 'domain_uuid', 'name', 'priority'],
             'ldap_directory_users' => ['directory_uuid', 'domain_uuid', 'user_uuid'],
         ] as $name => $columns) {

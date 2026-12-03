@@ -88,10 +88,6 @@ class ProvisioningLinkTemplates extends Command
                 'target' => '/var/www/fspbx/resources/provisioning/yealink/ax83h',
                 'link'   => '/var/www/fspbx/public/resources/templates/provision/yealink/ax83h',
             ],
-            [
-                'target' => '/var/www/fspbx/resources/provisioning/yealink/w80',
-                'link'   => '/var/www/fspbx/public/resources/templates/provision/yealink/w80',
-            ],
 
 
         ];

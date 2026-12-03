@@ -78,6 +78,9 @@
                 <!-- Roles -->
                 <TableColumnHeader :header="$t('Roles')" class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900" />
 
+                <TableColumnHeader v-if="permissions.location_view" :header="$t('Locations')" :sortable="false"
+                    class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900" />
+
                 <!-- Enabled column -->
                 <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
                     <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('user_enabled')">
@@ -92,7 +95,7 @@
             </template>
 
             <template v-if="selectPageItems" v-slot:current-selection>
-                <td colspan="6">
+                <td :colspan="permissions.location_view ? 7 : 6">
                     <div class="text-sm text-center m-2">
                         {{ $t(':count items are selected.', { count: selectedItems.length }) }}
                         <button v-if="!selectAll && selectedItems.length != selectableTotal"
@@ -167,6 +170,9 @@
                                 class="px-2 py-1 text-xs " />
                         </div>
                     </TableField>
+
+                    <TableField v-if="permissions.location_view" class="px-2 py-2 text-sm text-gray-500"
+                        :text="row.locations?.map(location => location.name).join(', ')" />
 
                     <!-- Enabled badge -->
                     <TableField class="px-2 py-2 text-sm">

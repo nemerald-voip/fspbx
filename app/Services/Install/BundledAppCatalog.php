@@ -16,9 +16,20 @@ class BundledAppCatalog
     public function __construct()
     {
         $apps = [];
-        // Older public packages can still contain catalogs now owned by FS PBX.
+        // Older public packages can still contain retired catalogs.
         $paths = array_diff(glob(public_path('{app,core,themes}/*/app_config.php'), GLOB_BRACE), [
+            public_path('app/fanvil/app_config.php'),
+            public_path('app/flyingvoice/app_config.php'),
+            public_path('app/grandstream/app_config.php'),
+            public_path('app/htek/app_config.php'),
+            public_path('app/polycom/app_config.php'),
+            public_path('app/snom/app_config.php'),
+            public_path('app/swissvoice/app_config.php'),
+            public_path('app/yealink/app_config.php'),
+            public_path('core/authentication/app_config.php'),
+            public_path('core/databases/app_config.php'),
             public_path('core/groups/app_config.php'),
+            public_path('core/menu/app_config.php'),
             public_path('core/permissions/app_config.php'),
             public_path('core/users/app_config.php'),
             public_path('core/user_logs/app_config.php'),

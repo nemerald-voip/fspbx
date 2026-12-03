@@ -147,9 +147,7 @@
                                                     'expansion_keys',
                                                     'expansion_keys_container2',
                                                     'expansion_keys_submit_keys',
-
-                                                ]"
-                                                    :conditions="[() => ['cisco', 'snom', 'yealink', 'sangoma'].includes(options?.item?.device_vendor)]" />
+                                                ]" />
 
                                                 <FormTab name="phonebook" :label="$t('Phonebook')" :elements="[
                                                     'phonebook_title',

@@ -10,6 +10,7 @@ use App\Models\UserSetting;
 use App\Services\DialplanProvisioningService;
 use App\Services\Install\BundledAppCatalog;
 use App\Services\Install\InstallSchema;
+use App\Services\MenuSelectionService;
 use App\Services\Settings\SettingsManagementService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RecommendedSettingsSeeder;
@@ -36,18 +37,92 @@ class FreshInstallDatabaseTest extends TestCase
         foreach ([
             'v_users', 'v_user_groups', 'v_user_logs', 'v_user_settings',
             'v_groups', 'v_group_permissions', 'v_permissions',
+            'v_menus', 'v_menu_items', 'v_menu_item_groups', 'v_menu_languages',
             'v_default_settings', 'v_domain_settings', 'v_languages', 'v_countries',
         ] as $table) {
             $this->assertFalse(Schema::hasTable($table), "$table should be owned by the native installer");
         }
         $schema->ensureSchemas();
         $catalog->seedDefaults($schema);
+        $fanvilSettings = DB::table('v_default_settings')->where('app_uuid', 'c4e85f9c-f7df-47b4-921e-de0ff356eee4');
+        $this->assertFalse($fanvilSettings->exists());
+        $polycomSettings = DB::table('v_default_settings')->where('app_uuid', 'd4ab90f0-eeeb-454a-af1e-a6e970f31147');
+        $this->assertFalse($polycomSettings->exists());
+        $grandstreamSettings = DB::table('v_default_settings')->where('app_uuid', '24ab69bf-c78b-4ab3-9911-cf30247e3e46');
+        $this->assertFalse($grandstreamSettings->exists());
+        $flyingvoiceSettings = DB::table('v_default_settings')->where('app_uuid', 'aca95e7b-c46a-4df6-b4f2-1481e876ea8c');
+        $this->assertFalse($flyingvoiceSettings->exists());
+        $htekSettings = DB::table('v_default_settings')->where('app_uuid', 'acf0be2e-36b7-489e-b327-761c3071d2df');
+        $this->assertFalse($htekSettings->exists());
+        $yealinkSettings = DB::table('v_default_settings')->where('app_uuid', '82626eb7-f2dd-4c25-bd0f-06235222ce76');
+        $this->assertFalse($yealinkSettings->exists());
+        $snomSettings = DB::table('v_default_settings')->where('app_uuid', '91d9c209-1eca-46ca-8441-2a6bba386f53');
+        $this->assertFalse($snomSettings->exists());
+        $swissvoiceCodecOrder = DB::table('v_default_settings')->where('default_setting_subcategory', 'swissvoice_codec_order');
+        $this->assertFalse($swissvoiceCodecOrder->exists());
         $menuSetting = DB::table('v_default_settings')->where([
             'default_setting_category' => 'domain', 'default_setting_subcategory' => 'menu', 'default_setting_name' => 'uuid',
         ]);
         $this->assertFalse($menuSetting->exists());
         $this->seed(RecommendedSettingsSeeder::class);
-        $this->assertTrue($menuSetting->exists());
+        $this->assertSame(110, $fanvilSettings->count());
+        $this->assertSame('Type 1', (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_ringtone_line6')
+            ->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame(2, (clone $fanvilSettings)->whereIn('default_setting_subcategory', [
+            'fanvil_firmware_upgrade_server_1', 'fanvil_firmware_upgrade_server_2',
+        ])->where('default_setting_value', '')->where('default_setting_enabled', false)->count());
+        $fanvilI30Firmware = (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_firmware_i30');
+        $this->assertSame('i302.1.1.3664T20180809203614.z', (clone $fanvilI30Firmware)
+            ->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame('2', (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_hotel_lcd')
+            ->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertSame('default', (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_ringtone_line20')
+            ->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame('', (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_default_ringtone_ext2')
+            ->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'fanvil_firmware_i20s']);
+        $fanvilI30Firmware->update(['default_setting_value' => 'custom-i30.z', 'default_setting_enabled' => true]);
+        $fanvilGreeting = (clone $fanvilSettings)->where('default_setting_subcategory', 'fanvil_greeting');
+        $this->assertSame('FS PBX', (clone $fanvilGreeting)->value('default_setting_value'));
+        $fanvilGreeting->update(['default_setting_value' => 'Front desk']);
+        $this->assertSame(51, $polycomSettings->count());
+        $polycomProvisionUrl = (clone $polycomSettings)->where('default_setting_subcategory', 'polycom_provision_url');
+        $this->assertSame('', (clone $polycomProvisionUrl)->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame('1', (clone $polycomSettings)->where('default_setting_subcategory', 'polycom_headset_mode')
+            ->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertSame('0', (clone $polycomSettings)->where('default_setting_subcategory', 'polycom_provision_cert_validate')
+            ->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'polycom_firmware_url_ip321']);
+        $polycomProvisionUrl->update(['default_setting_value' => 'https://pbx.example.test/prov', 'default_setting_enabled' => true]);
+        $this->assertSame(87, $grandstreamSettings->count());
+        $grandstreamFirmware = (clone $grandstreamSettings)->where('default_setting_subcategory', 'grandstream_firmware_path');
+        $this->assertSame('', (clone $grandstreamFirmware)->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame('f1=440,f2=480,c=200/400;', (clone $grandstreamSettings)
+            ->where('default_setting_subcategory', 'grandstream_system_ring')->sole()->default_setting_value);
+        $grandstreamFirmware->update(['default_setting_value' => 'https://firmware.example.test/gs', 'default_setting_enabled' => true]);
+        $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'grandstream_call_waiting_ring']);
+        $this->assertSame(113, $flyingvoiceSettings->count());
+        $this->assertEqualsCanonicalizing(['flyingvoice_firmware_p10', 'flyingvoice_codec_iLBC_enable', 'flyingvoice_codec_iLBC_priority'],
+            (clone $flyingvoiceSettings)->whereIn('default_setting_uuid', [
+                '0b6da5ab-8b0c-4598-822a-23b0d7906d75', 'fa12f54a-7df4-4d00-9dd2-78ad7d3ae2b5', '8fdabbb2-883b-45b0-94e2-c3f18a1e0d2f',
+            ])->pluck('default_setting_subcategory')->all());
+        $flyingvoiceFirmwareUrl = (clone $flyingvoiceSettings)->where('default_setting_subcategory', 'flyingvoice_firmware_url');
+        $this->assertSame('', (clone $flyingvoiceFirmwareUrl)->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $flyingvoiceFirmwareUrl->update(['default_setting_value' => 'https://firmware.example.test', 'default_setting_enabled' => true]);
+        $this->assertSame(7, $htekSettings->count());
+        $this->assertSame('htek_pcport_mode', (clone $htekSettings)->where('default_setting_enabled', false)->sole()->default_setting_subcategory);
+        $this->assertSame(104, $yealinkSettings->count());
+        $this->assertSame('PCMU,PCMA,G726-32,G729,G723,iLBC,AMR,G722,AMR-WB',
+            (clone $swissvoiceCodecOrder)->where('default_setting_enabled', false)->sole()->default_setting_value);
+        $this->assertSame(20, $snomSettings->count());
+        $firmwareUrl = (clone $snomSettings)->where('default_setting_subcategory', 'snom_firmware_url');
+        $this->assertTrue((clone $firmwareUrl)->where('default_setting_value', '')->where('default_setting_enabled', false)->exists());
+        $this->assertSame(1, $firmwareUrl->update(['default_setting_value' => 'https://firmware.example.test/', 'default_setting_enabled' => true]));
+        $ringFile = (clone $yealinkSettings)->where('default_setting_subcategory', 'yealink_ring_file_10');
+        $this->assertSame('Ring10.wav', (clone $ringFile)->sole()->default_setting_value);
+        $this->assertSame(1, $ringFile->update(['default_setting_value' => 'Custom.wav', 'default_setting_enabled' => false]));
+        $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'yealink_app_unavailable']);
+        $this->assertFalse($menuSetting->exists());
         $schema->ensureMetadata();
         $adminPermissions = ['user_view', 'user_add', 'user_edit', 'user_delete', 'user_group_view', 'user_group_edit', 'user_status'];
         $superadminPermissions = [...$adminPermissions, 'user_all', 'api_key', 'user_log_view'];
@@ -62,11 +137,23 @@ class FreshInstallDatabaseTest extends TestCase
         app(DatabaseSeeder::class)->seedPermissions();
         app(DatabaseSeeder::class)->createDefaultSettings();
         $this->artisan('menu:create-fspbx')->assertSuccessful();
+        $this->assertDatabaseCount('v_menus', 1);
         $menuUuid = DB::table('v_menus')->where('menu_name', 'fspbx')->sole()->menu_uuid;
-        $this->assertSame($menuUuid, $menuSetting->value('default_setting_value'));
+        $this->assertSame($menuUuid, (clone $menuSetting)->value('default_setting_value'));
+        $this->assertDatabaseHas('v_menu_items', ['menu_uuid' => $menuUuid, 'menu_item_link' => '/menus']);
+        $menuPermissions = [
+            'menu_view', 'menu_add', 'menu_edit', 'menu_delete', 'menu_item_add', 'menu_item_edit', 'menu_item_delete',
+            'menu_item_group_add', 'menu_item_group_delete',
+        ];
+        $this->assertEqualsCanonicalizing($menuPermissions, DB::table('v_permissions')
+            ->where('application_name', 'Menu Manager')->pluck('permission_name')->all());
+        $menuGrants = DB::table('v_group_permissions')->whereIn('permission_name', $menuPermissions)->get();
+        $this->assertSame(['superadmin'], $menuGrants->pluck('group_name')->unique()->values()->all());
+        $this->assertEqualsCanonicalizing($menuPermissions, $menuGrants->pluck('permission_name')->all());
 
         $this->assertFalse(Schema::hasTable('v_software'));
         $this->assertFalse(Schema::hasTable('v_notifications'));
+        $this->assertFalse(Schema::hasTable('v_databases'));
         $this->assertDatabaseCount('v_groups', 6);
         $groupReadPermissions = ['group_view', 'group_member_view'];
         $groupPermissions = [
@@ -89,6 +176,12 @@ class FreshInstallDatabaseTest extends TestCase
         ]);
         $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'setting_value_input_type']);
         $this->assertDatabaseMissing('v_default_settings', ['default_setting_subcategory' => 'password_reset_key']);
+        $this->assertFalse(DB::table('v_default_settings')->where('default_setting_category', 'authentication')
+            ->whereIn('default_setting_subcategory', ['methods', 'email_send_mode'])->exists());
+        $this->assertDatabaseHas('v_default_settings', [
+            'default_setting_category' => 'authentication', 'default_setting_subcategory' => 'email_challenge',
+            'default_setting_name' => 'boolean', 'default_setting_enabled' => true,
+        ]);
         $this->assertDatabaseHas('v_default_settings', [
             'default_setting_category' => 'login', 'default_setting_subcategory' => 'destination',
             'default_setting_value' => '/dashboard', 'default_setting_enabled' => false,
@@ -101,6 +194,7 @@ class FreshInstallDatabaseTest extends TestCase
             $this->assertFalse(DB::table($table)->whereIn('permission_name', [
                 'group_domain', 'group_all', 'group_global', 'group_permissions', 'view_groups',
                 'permission_view', 'permission_add', 'permission_edit', 'permission_delete', 'permission_all',
+                'database_view', 'database_add', 'database_edit', 'database_delete',
             ])->exists());
             $this->assertFalse(DB::table($table)->whereIn('permission_name', [
                 'user_setting_view', 'user_setting_add', 'user_setting_edit', 'user_setting_delete', 'user_setting_category_edit',
@@ -123,6 +217,8 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertSame(1, DB::table('v_group_permissions')->where($removedGrant)->delete());
         $removedGroupGrant = ['group_name' => 'admin', 'permission_name' => 'group_member_view'];
         $this->assertSame(1, DB::table('v_group_permissions')->where($removedGroupGrant)->delete());
+        $removedMenuGrant = ['group_name' => 'superadmin', 'permission_name' => 'menu_item_delete'];
+        $this->assertSame(1, DB::table('v_group_permissions')->where($removedMenuGrant)->delete());
         $settingsCount = DB::table('v_default_settings')->count();
 
         $domainId = (string) Str::uuid();
@@ -174,14 +270,34 @@ class FreshInstallDatabaseTest extends TestCase
         $routes = DB::table('v_dialplans')->count();
         $this->assertGreaterThan(2, $routes);
 
+        $customMenu = (string) Str::uuid();
+        DB::table('v_menus')->insert(['menu_uuid' => $customMenu, 'menu_name' => 'default']);
+        $menuSetting->update(['default_setting_value' => $customMenu]);
+        DB::table('v_domain_settings')->insert([
+            'domain_setting_uuid' => (string) Str::uuid(), 'domain_uuid' => $domainId, 'domain_setting_category' => 'domain',
+            'domain_setting_subcategory' => 'menu', 'domain_setting_name' => 'uuid', 'domain_setting_value' => $menuUuid,
+            'domain_setting_enabled' => true,
+        ]);
+        $itemCount = DB::table('v_menu_items')->count();
+
         $catalog = new BundledAppCatalog();
         $catalog->createTables();
         $schema->ensureSchemas();
         $catalog->seedDefaults($schema);
         $this->seed(RecommendedSettingsSeeder::class);
-        $this->assertSame($menuUuid, $menuSetting->value('default_setting_value'));
         app(DatabaseSeeder::class)->seedPermissions();
         app(DatabaseSeeder::class)->createDefaultSettings();
+        $this->artisan('menu:create-fspbx')->assertSuccessful();
+        $this->artisan('menu:create-fspbx', ['--update' => true])->assertSuccessful();
+        $this->assertDatabaseCount('v_menus', 2);
+        $this->assertDatabaseCount('v_menu_items', $itemCount);
+        $menus = app(MenuSelectionService::class);
+        $this->assertSame($customMenu, $menus->systemDefault()->menu_uuid);
+        $this->assertSame($menuUuid, $menus->forAccount($domainId)->menu_uuid);
+        $menuSetting->update(['default_setting_value' => (string) Str::uuid()]);
+        $this->artisan('menu:create-fspbx')->assertSuccessful();
+        $this->assertSame($menuUuid, (clone $menuSetting)->value('default_setting_value'));
+        $this->assertDatabaseMissing('v_group_permissions', $removedMenuGrant);
         $dialplans->bootstrapForDomain($domain);
         $this->assertSame('de-de', $systemLanguage->refresh()->default_setting_value);
         $this->assertSame('fr-fr', $domainLanguage->refresh()->domain_setting_value);
@@ -190,6 +306,20 @@ class FreshInstallDatabaseTest extends TestCase
             'default_setting_category' => 'domain', 'default_setting_subcategory' => 'paging',
         ]);
         $this->assertSame('custom', $setting->value('default_setting_value'));
+        $this->assertSame(110, $fanvilSettings->count());
+        $this->assertSame('custom-i30.z', $fanvilI30Firmware->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertSame('Front desk', $fanvilGreeting->sole()->default_setting_value);
+        $this->assertSame(51, $polycomSettings->count());
+        $this->assertSame('https://pbx.example.test/prov',
+            $polycomProvisionUrl->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertSame(87, $grandstreamSettings->count());
+        $this->assertSame('https://firmware.example.test/gs',
+            $grandstreamFirmware->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertSame(113, $flyingvoiceSettings->count());
+        $this->assertSame('https://firmware.example.test', $flyingvoiceFirmwareUrl->where('default_setting_enabled', true)->sole()->default_setting_value);
+        $this->assertTrue($ringFile->where('default_setting_value', 'Custom.wav')->where('default_setting_enabled', false)->exists());
+        $this->assertSame(20, $snomSettings->count());
+        $this->assertTrue($firmwareUrl->where('default_setting_value', 'https://firmware.example.test/')->where('default_setting_enabled', true)->exists());
         $this->assertSame('es-mx', $language->refresh()->user_setting_value);
         $this->assertDatabaseMissing('v_group_permissions', $grant);
         $this->assertDatabaseMissing('v_group_permissions', $removedGrant);

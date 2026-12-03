@@ -184,7 +184,7 @@
 					send_to_email_address = rows["email_address"];
 				end);
 
-				send_from_email_address = 'noreply@example.com'  -- this gets overridden if using v_mailto.php
+				send_from_email_address = 'noreply@example.com'
 
 				if (send_to_email_address ~= nill and send_from_email_address ~= nill) then
 					subject = 'Text Message from: ' .. from;

@@ -43,6 +43,9 @@
    <X-PRE-PROCESS cmd="set" data="media_mix_inbound_outbound_codecs=true" category="Codecs" enabled="true" uuid="76646fce-3ff0-4582-a377-0986ed330782"/>
 
    <!-- Defaults -->
+   <!-- Incoming media timeouts in milliseconds for active and held calls. -->
+   <X-PRE-PROCESS cmd="set" data="media_timeout=1800000" category="Defaults" enabled="true" uuid="bdfe4a57-fde4-452e-a4b2-96aab65a440e"/>
+   <X-PRE-PROCESS cmd="set" data="media_hold_timeout=3600000" category="Defaults" enabled="true" uuid="00c4091f-126c-4818-a057-727b31551557"/>
    <X-PRE-PROCESS cmd="set" data="call_debug=false" category="Defaults" enabled="true" uuid="ace95a89-5b8e-481b-8d3a-5fe0a0e4925a"/>
    <X-PRE-PROCESS cmd="set" data="console_loglevel=info" category="Defaults" enabled="true" uuid="a0dd1b20-436d-4bc5-b112-0311132f9f97"/>
    <X-PRE-PROCESS cmd="set" data="default_areacode=208" category="Defaults" enabled="true" uuid="f84232a6-5107-43f0-90fd-870e54785f41"/>

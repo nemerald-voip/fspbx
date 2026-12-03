@@ -488,7 +488,7 @@ class ProvisioningController extends Controller
 
         return match ($flavor) {
             'cfgmac.xml' => "cfg{$mac}.xml",
-            'mac.xml' => "{$mac}.xml",
+            'mac.xml' => $vendor === 'htek' ? "cfg{$mac}.xml" : "{$mac}.xml",
             'phonemac.cfg' => "phone{$mac}.cfg",
             'model-mac.cfg' => $this->previewModelName($device, $tpl) . "-{$mac}.cfg",
             'serial.xml' => ((string) ($device->serial_number ?: $mac)) . '.xml',
@@ -1395,7 +1395,7 @@ class ProvisioningController extends Controller
                 'area'      => $item['area'],
                 'category'  => $item['category'],
                 'type'      => $item['type'], // keep logical type here
-                'line'      => $line,
+                'line'      => $vendor === 'htek' && $line !== null ? $line + 1 : $line,
                 'value'     => $value,
                 'extension' => $item['extension'] ?? null,
                 'label'     => $label,
@@ -1411,18 +1411,11 @@ class ProvisioningController extends Controller
                 continue;
             }
 
-            [$area, $category] = $this->resolveLegacyKeyPlacement(
+            [$area, $category, $id] = $this->resolveLegacyKeyPlacement(
                 $device->device_vendor,
-                $pk->profile_key_category
+                $pk->profile_key_category,
+                $id
             );
-
-            if (
-                strtolower((string) $device->device_vendor) === 'cisco'
-                && $area === 'expansion'
-                && $category === 'expansion-2'
-            ) {
-                $id += 32;
-            }
 
             if (!array_key_exists($area, $maps)) {
                 $maps[$area] = [];
@@ -1479,18 +1472,11 @@ class ProvisioningController extends Controller
                 continue;
             }
 
-            [$area, $category] = $this->resolveLegacyKeyPlacement(
+            [$area, $category, $id] = $this->resolveLegacyKeyPlacement(
                 $device->device_vendor,
-                $dk->device_key_category
+                $dk->device_key_category,
+                $id
             );
-
-            if (
-                strtolower((string) $device->device_vendor) === 'cisco'
-                && $area === 'expansion'
-                && $category === 'expansion-2'
-            ) {
-                $id += 32;
-            }
 
             if (!array_key_exists($area, $maps)) {
                 $maps[$area] = [];
@@ -1677,7 +1663,7 @@ class ProvisioningController extends Controller
     }
 
 
-    private function resolveLegacyKeyPlacement(?string $vendor, ?string $category): array
+    private function resolveLegacyKeyPlacement(?string $vendor, ?string $category, int $id): array
     {
         $vendor = strtolower((string) $vendor);
         $category = strtolower(trim((string) $category));
@@ -1685,20 +1671,24 @@ class ProvisioningController extends Controller
         // Grandstream legacy "memory" keys belong to multi-purpose keys,
         // not the main key area.
         if ($vendor === 'grandstream' && $category === 'memory') {
-            return ['multi_purpose', 'line'];
+            return ['multi_purpose', 'line', $id];
         }
 
         // Cisco SPA expansion module profile/legacy keys.
         // Treat expansion-1 and expansion-2 as the new "expansion" key area.
         if ($vendor === 'cisco' && in_array($category, ['expansion-1', 'expansion-2'], true)) {
-            return ['expansion', $category];
+            return ['expansion', $category, $category === 'expansion-2' ? $id + 32 : $id];
         }
 
         if ($vendor === 'yealink' && in_array($category, ['expansion-1', 'expansion-2'], true)) {
-            return ['expansion', $category];
+            return ['expansion', $category, $id];
         }
 
-        return ['main', $category ?: null];
+        if ($vendor === 'htek' && preg_match('/^expansion(?:-([1-6]))?$/', $category, $module)) {
+            return ['expansion', $category, $id + (((int) ($module[1] ?? 1)) - 1) * 40];
+        }
+
+        return ['main', $category ?: null, $id];
     }
 
     private function postProcessEffectiveKeys(Devices $device, array $keys, array $settings = []): array
@@ -1732,8 +1722,8 @@ class ProvisioningController extends Controller
             }));
         }
 
-        // Sangoma key indices are physical slots; gaps must not move later buttons.
-        if (strtolower((string) $device->device_vendor) !== 'sangoma') {
+        // These devices address buttons by physical slot, including gaps in the layout.
+        if (!in_array(strtolower((string) $device->device_vendor), ['sangoma', 'htek'], true)) {
             foreach ($keys as $i => &$k) {
                 $k['id'] = $i + 1;
             }

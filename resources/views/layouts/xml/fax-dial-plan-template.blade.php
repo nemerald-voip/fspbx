@@ -23,6 +23,7 @@
         @endforeach
 
         <action application="set" data="{!! $last_fax !!}" />
+        <action application="set" data="api_on_fax_failure_fspbx=lua fax_failure.lua ${uuid}" />
         <action application="rxfax" data="{!! $rxfax_data !!}" />
         <action application="hangup" data="" />
     </condition>

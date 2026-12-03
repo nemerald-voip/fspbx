@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Console\Commands\RefreshModules;
 use App\Console\Commands\UpdateApp;
+use App\Console\Commands\Updates\Update233;
 use App\Models\ProFeatures;
 use App\Services\GitHubApiService;
 use App\Services\KeygenAPIService;
@@ -94,6 +95,43 @@ class UpdateAppModuleRefreshTest extends TestCase
         $command->setOutput(new OutputStyle(new ArrayInput([]), $this->output));
 
         return $command;
+    }
+
+    public function test_timeout_setup_failure_allows_version_and_remaining_update_steps_to_finish(): void
+    {
+        config(['app.version' => '2.3.2']);
+        file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '2.3.3'];");
+        $this->app->bind(\App\Services\SwitchVariableService::class, function () {
+            throw new \RuntimeException('simulated timeout setup failure');
+        });
+        $service = $this->createMock(ProFeaturesService::class);
+        $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
+        $this->app->instance(ProFeaturesService::class, $service);
+
+        $this->expectOutputRegex('/FreeSWITCH media timeout setup failed.*simulated timeout setup failure/');
+        $command = $this->command();
+        $command->handle();
+        $this->assertContains('version:set', $command->artisanCommands);
+        $this->assertContains('php artisan frontend:install --activate', $command->shellCommands);
+        $this->assertStringContainsString('Update completed successfully!', $this->output->fetch());
+    }
+
+    public function test_update_233_runs_only_when_crossing_the_release(): void
+    {
+        $step = $this->createMock(Update233::class);
+        $step->expects($this->once())->method('apply')->willReturn(true);
+        $this->app->instance(Update233::class, $step);
+        $service = $this->createMock(ProFeaturesService::class);
+        $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
+        $this->app->instance(ProFeaturesService::class, $service);
+
+        foreach ([['2.3.2', '2.3.2'], ['2.3.2', '2.3.3'], ['2.3.3', '2.3.3'], ['2.3.3', '2.3.4']] as [$installed, $release]) {
+            config(['app.version' => $installed]);
+            file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
+            $this->command()->handle();
+            $this->assertSame($installed === '2.3.2' && $release === '2.3.3',
+                str_contains($this->output->fetch(), 'Applying update steps for version 2.3.3'));
+        }
     }
 
     public function test_laravel_10_hands_the_update_to_a_fresh_process_before_running_hooks(): void

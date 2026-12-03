@@ -1,39 +1,81 @@
-{{-- version: 1.0.2 --}}
+{{-- version: 1.1.2 --}}
 
 @switch($flavor)
 
 {{-- ================= Htek cfg{mac}.xml ================= --}}
 @case('mac.xml')
+@php
+    $mainKeyCount = 36;
+    // The Htek configuration map below defines four SIP account banks.
+    $accounts = collect($lines)->keyBy('line_number')->filter(fn ($line, $number) =>
+        $number >= 1 && $number <= 4 && ($line['user_id'] ?? $line['auth_id'] ?? '') !== ''
+    );
+    $lines = $accounts->all();
+    $address = static function ($host, $port) {
+        if (!$host || !$port || preg_match('/^(?:\\[[^\\]]+\\]|[^:]+):\\d+$/', $host)) {
+            return $host ?? '';
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = '[' . $host . ']';
+        }
+        return $host . ':' . $port;
+    };
+    $transports = ['udp' => 0, 'tcp' => 1, 'tls' => 2, 'dns srv' => 3];
+    $defaultLine = (int) $accounts->keys()->sort()->first();
+    if (empty($main_keys)) {
+        foreach ($lines as $number => $line) {
+            if (!isset($settings['line_key_type_' . $number])) {
+                $main_keys[] = ['id' => $number, 'line' => $number, 'type' => 'line',
+                    'label' => $line['display_name'] ?? $line['user_id'] ?? $line['auth_id']];
+            }
+        }
+    }
+    $hasExpansionKeys = false;
+    foreach (['line' => $main_keys ?? [], 'expansion' => $expansion_keys ?? []] as $area => $buttons) {
+        foreach ($buttons as $button) {
+            $slot = (int) $button['id'];
+            if ($slot < 1 || $slot > ($area === 'line' ? $mainKeyCount : 240)) {
+                continue;
+            }
+            $type = fspbx_vendor_key_type_code('htek', (string) $button['type']);
+            $mode = ctype_digit($type) ? (int) $type : 0;
+            $line = (int) (($button['line'] ?? 0) ?: $defaultLine);
+            $value = (string) ($button['value'] ?? '');
+            if (!$accounts->has($line) || (in_array($mode, [2, 3, 8, 10], true) && $value === '')) {
+                $mode = 0;
+            }
+            $settings[$area . '_key_type_' . $slot] = $mode;
+            $settings[$area . '_key_value_' . $slot] = $mode && $mode !== 1 ? $value : '';
+            $settings[$area . '_key_label_' . $slot] = $mode ? (($button['label'] ?? '') ?: $value) : '';
+            $settings[$area . '_key_line_' . $slot] = $mode ? $line - 1 : 0;
+            $settings[$area . '_key_pickup_' . $slot] = $mode ? ($button['extension'] ?? '') : '';
+            if ($area === 'expansion' && $mode) {
+                $hasExpansionKeys = true;
+            }
+        }
+    }
+@endphp
 {!! '<' . '?xml version="1.0" encoding="UTF-8" ?' . '>' !!}
 <hl_provision version="1">
     <config version="1">
         <!--Account1/Basic-->
-        <P271 para="Account1.Active">1</P271>
-        <P47 para="Account1.Sipserver">{{ $lines['1']['server_address'] ?? $domain_name }}:{{ $lines['1']['sip_port'] ?? '' }}</P47>
-        <P967 para="Account1.FailoverSipserver"></P967>
+        <P271 para="Account1.Active">{{ isset($lines[1]) ? 1 : 0 }}</P271>
+        <P47 para="Account1.Sipserver">{{ isset($lines[1]) ? $address(($lines[1]['server_address_primary'] ?? '') ?: ($lines[1]['server_address'] ?? $domain_name), $lines[1]['sip_port'] ?? null) : '' }}</P47>
+        <P967 para="Account1.FailoverSipserver">{{ $address($lines[1]['server_address_secondary'] ?? null, $lines[1]['sip_port'] ?? null) }}</P967>
         <P8851 para="Account1.SecondFailoverSipserver" />
         <P4567 para="Account1.PreferPrimaryServer">1</P4567>
-        <P48 para="Account1.OutboundProxy">@if(!empty($lines['1']['outbound_proxy_primary'] ?? '')){{ $lines['1']['outbound_proxy_primary'] }}:{{ $lines['1']['sip_port'] ?? '' }}@endif</P48>
-        <P20047 para="Account1.BackUpOutboundProxy">@if(!empty($lines['1']['outbound_proxy_secondary'] ?? '')){{ $lines['1']['outbound_proxy_secondary'] }}:{{ $lines['1']['sip_port'] ?? '' }}@endif</P20047>
-        
-        <!-- Configure the transport type; 0-UDP (default), 1-TCP, 2-TLS, 3-DNS SRV; -->
-        @if (($lines['1']['sip_transport'] ?? '') === 'udp')
-        <P130 para="Account1.SipTransport">0</P130>
-        @elseif (($lines['1']['sip_transport'] ?? '') === 'tcp')
-        <P130 para="Account1.SipTransport">1</P130>
-        @elseif (($lines['1']['sip_transport'] ?? '') === 'tls')
-        <P130 para="Account1.SipTransport">2</P130>
-        @elseif (($lines['1']['sip_transport'] ?? '') === 'dns srv')
-        <P130 para="Account1.SipTransport">3</P130>
-        @endif
+        <P48 para="Account1.OutboundProxy">{{ $address($lines[1]['outbound_proxy_primary'] ?? null, $lines[1]['sip_port'] ?? null) }}</P48>
+        <P20047 para="Account1.BackUpOutboundProxy">{{ $address($lines[1]['outbound_proxy_secondary'] ?? null, $lines[1]['sip_port'] ?? null) }}</P20047>
+
+        <P130 para="Account1.SipTransport">{{ $transports[strtolower($lines[1]['sip_transport'] ?? '')] ?? 0 }}</P130>
 
         <P40004 para="Preference.ExpScnSaverTime">0</P40004>
         <P52 para="Account1.NatTraversal">2</P52>
-        <P20000 para="Account1.Label">{{ $lines['1']['display_name'] ?? $lines['1']['auth_id'] }}</P20000>
-        <P35 para="Account1.SipUserId">{{ $lines['1']['auth_id'] }}</P35>
-        <P36 para="Account1.AuthenticateID">{{ $lines['1']['auth_id'] }}</P36>
-        <P34 para="Account1.AuthenticatePassword">{{ $lines['1']['password'] ?? '' }}</P34>
-        <P3 para="Account1.DispalyName">{{ $lines['1']['display_name'] ?? $lines['1']['auth_id'] }}</P3>
+        <P20000 para="Account1.Label">{{ $lines[1]['display_name'] ?? $lines[1]['auth_id'] ?? '' }}</P20000>
+        <P35 para="Account1.SipUserId">{{ $lines[1]['user_id'] ?? $lines[1]['auth_id'] ?? '' }}</P35>
+        <P36 para="Account1.AuthenticateID">{{ $lines[1]['auth_id'] ?? $lines[1]['user_id'] ?? '' }}</P36>
+        <P34 para="Account1.AuthenticatePassword">{{ $lines[1]['password'] ?? '' }}</P34>
+        <P3 para="Account1.DispalyName">{{ $lines[1]['display_name'] ?? $lines[1]['auth_id'] ?? '' }}</P3>
         <P103 para="Account1.DnsMode">{{ $settings['htek_dns_mode'] ?? ''}}</P103>
         <P63 para="Account1.UserIdIsPhoneNumber">0</P63>
         <P31 para="Account1.SipRegistration">1</P31>
@@ -152,28 +194,24 @@
         <P20869 para="Account1.CCDispName5" />
         <P20970 para="Account1.SubscribeExpires">300</P20970>
         <P20976 para="Account1.SCABargeIn">0</P20976>
-        
+
         <!--Account2/Basic-->
-        <P401 para="Account2.Active">1</P401>
-        <P747 para="Account2.Sipserver">{{ $lines['2']['server_address'] ?? '' }}</P747>
-        <P987 para="Account2.FailoverSipserver" />
+        <P401 para="Account2.Active">{{ isset($lines[2]) ? 1 : 0 }}</P401>
+        <P747 para="Account2.Sipserver">{{ isset($lines[2]) ? $address(($lines[2]['server_address_primary'] ?? '') ?: ($lines[2]['server_address'] ?? $domain_name), $lines[2]['sip_port'] ?? null) : '' }}</P747>
+        <P987 para="Account2.FailoverSipserver">{{ $address($lines[2]['server_address_secondary'] ?? null, $lines[2]['sip_port'] ?? null) }}</P987>
         <P8852 para="Account2.SecondFailoverSipserver" />
         <P4568 para="Account2.PreferPrimaryServer">0</P4568>
-    <P748 para="Account2.OutboundProxy">@if(!empty($lines['2']['outbound_proxy_primary'] ?? '')){{ $lines['2']['outbound_proxy_primary'] }}:{{ $lines['2']['sip_port'] ?? '' }}@endif</P748>
-    <P20048 para="Account2.BackUpOutboundProxy">@if(!empty($lines['2']['outbound_proxy_secondary'] ?? '')){{ $lines['2']['outbound_proxy_secondary'] }}:{{ $lines['2']['sip_port'] ?? '' }}@endif</P20048>
-        
-        <!-- Configure the transport type; 0-UDP (default), 1-TCP, 2-TLS, 3-DNS SRV; -->
-        @if (($lines['2']['sip_transport'] ?? '') == 'udp')<P830 para="Account2.SipTransport">0</P830>@endif
-        @if (($lines['2']['sip_transport'] ?? '') == 'tcp')<P830 para="Account2.SipTransport">1</P830>@endif
-        @if (($lines['2']['sip_transport'] ?? '') == 'tls')<P830 para="Account2.SipTransport">2</P830>@endif
-        @if (($lines['2']['sip_transport'] ?? '') == 'dns srv')<P830 para="Account2.SipTransport">3</P830>@endif
+        <P748 para="Account2.OutboundProxy">{{ $address($lines[2]['outbound_proxy_primary'] ?? null, $lines[2]['sip_port'] ?? null) }}</P748>
+        <P20048 para="Account2.BackUpOutboundProxy">{{ $address($lines[2]['outbound_proxy_secondary'] ?? null, $lines[2]['sip_port'] ?? null) }}</P20048>
+
+        <P830 para="Account2.SipTransport">{{ $transports[strtolower($lines[2]['sip_transport'] ?? '')] ?? 0 }}</P830>
 
         <P730 para="Account2.NatTraversal">2</P730>
-        <P20001 para="Account2.Label">{{ $lines['2']['display_name'] ?? '' }}</P20001>
-        <P735 para="Account2.SipUserId">{{ $lines['2']['user_id'] ?? '' }}</P735>
-        <P736 para="Account2.AuthenticateID">{{ $lines['2']['auth_id'] ?? '' }}</P736>
-        <P734 para="Account2.AuthenticatePassword">{{ $lines['2']['password'] ?? '' }}</P734>
-        <P703 para="Account2.DispalyName">{{ $lines['2']['display_name'] ?? '' }}</P703>
+        <P20001 para="Account2.Label">{{ $lines[2]['display_name'] ?? $lines[2]['auth_id'] ?? '' }}</P20001>
+        <P735 para="Account2.SipUserId">{{ $lines[2]['user_id'] ?? $lines[2]['auth_id'] ?? '' }}</P735>
+        <P736 para="Account2.AuthenticateID">{{ $lines[2]['auth_id'] ?? $lines[2]['user_id'] ?? '' }}</P736>
+        <P734 para="Account2.AuthenticatePassword">{{ $lines[2]['password'] ?? '' }}</P734>
+        <P703 para="Account2.DispalyName">{{ $lines[2]['display_name'] ?? $lines[2]['auth_id'] ?? '' }}</P703>
         <P702 para="Account2.DnsMode">0</P702>
         <P763 para="Account2.UserIdIsPhoneNumber">0</P763>
         <P731 para="Account2.SipRegistration">1</P731>
@@ -209,7 +247,7 @@
         <P460 para="Account2.SymmetricRTP">0</P460>
         <P831 para="Account2.JitterBufferType">1</P831>
         <P832 para="Account2.JitterBufferLength">1</P832>
-        <P423 para="Account2.AccountRingTone">{{ $settings['htek_account2_accountringtone'] ?? '' }}</P423>
+        <P423 para="Account2.AccountRingTone">{{ $settings['htek_account2_accountringtone'] ?? $settings['htek_account2_rccountringtone'] ?? '' }}</P423>
         <P816 para="Account2.RingTimeout">60</P816>
         <P772 para="Account2.Use#AsDialKey">1</P772>
         <P4201 para="Account2.DialPlan">{[x*]+}</P4201>
@@ -289,26 +327,22 @@
         <P20971 para="Account2.SubscribeExpires">300</P20971>
         <P20977 para="Account2.SCABargeIn">0</P20977>
         <!--Account3/Basic-->
-        <P501 para="Account3.Active">1</P501>
-        <P502 para="Account3.Sipserver">{{ $lines['3']['server_address'] ?? '' }}</P502>
-        <P988 para="Account3.FailoverSipserver" />
+        <P501 para="Account3.Active">{{ isset($lines[3]) ? 1 : 0 }}</P501>
+        <P502 para="Account3.Sipserver">{{ isset($lines[3]) ? $address(($lines[3]['server_address_primary'] ?? '') ?: ($lines[3]['server_address'] ?? $domain_name), $lines[3]['sip_port'] ?? null) : '' }}</P502>
+        <P988 para="Account3.FailoverSipserver">{{ $address($lines[3]['server_address_secondary'] ?? null, $lines[3]['sip_port'] ?? null) }}</P988>
         <P8853 para="Account3.SecondFailoverSipserver" />
         <P4569 para="Account3.PreferPrimaryServer">0</P4569>
-        <P503 para="Account3.OutboundProxy">@if(!empty($lines['3']['outbound_proxy_primary'] ?? '')){{ $lines['3']['outbound_proxy_primary'] }}:{{ $lines['3']['sip_port'] ?? '' }}@endif</P503>
-        <P20049 para="Account3.BackUpOutboundProxy">@if(!empty($lines['3']['outbound_proxy_secondary'] ?? '')){{ $lines['3']['outbound_proxy_secondary'] }}:{{ $lines['3']['sip_port'] ?? '' }}@endif</P20049>
+        <P503 para="Account3.OutboundProxy">{{ $address($lines[3]['outbound_proxy_primary'] ?? null, $lines[3]['sip_port'] ?? null) }}</P503>
+        <P20049 para="Account3.BackUpOutboundProxy">{{ $address($lines[3]['outbound_proxy_secondary'] ?? null, $lines[3]['sip_port'] ?? null) }}</P20049>
 
-        <!-- Configure the transport type; 0-UDP (default), 1-TCP, 2-TLS, 3-DNS SRV; -->
-        @if (($lines['3']['sip_transport'] ?? '') == 'udp')<P930 para="Account3.SipTransport">0</P930>@endif
-        @if (($lines['3']['sip_transport'] ?? '') == 'tcp')<P930 para="Account3.SipTransport">1</P930>@endif
-        @if (($lines['3']['sip_transport'] ?? '') == 'tls')<P930 para="Account3.SipTransport">2</P930>@endif
-        @if (($lines['3']['sip_transport'] ?? '') == 'dns srv')<P930 para="Account3.SipTransport">3</P930>@endif
+        <P930 para="Account3.SipTransport">{{ $transports[strtolower($lines[3]['sip_transport'] ?? '')] ?? 0 }}</P930>
 
         <P514 para="Account3.NatTraversal">2</P514>
-        <P20002 para="Account3.Label">{{ $lines['3']['display_name'] ?? '' }}</P20002>
-        <P504 para="Account3.SipUserId">{{ $lines['3']['user_id'] ?? '' }}</P504>
-        <P505 para="Account3.AuthenticateID">{{ $lines['3']['auth_id'] ?? '' }}</P505>
-        <P506 para="Account3.AuthenticatePassword">{{ $lines['3']['password'] ?? '' }}</P506>
-        <P507 para="Account3.DispalyName">{{ $lines['3']['display_name'] ?? '' }}</P507>
+        <P20002 para="Account3.Label">{{ $lines[3]['display_name'] ?? $lines[3]['auth_id'] ?? '' }}</P20002>
+        <P504 para="Account3.SipUserId">{{ $lines[3]['user_id'] ?? $lines[3]['auth_id'] ?? '' }}</P504>
+        <P505 para="Account3.AuthenticateID">{{ $lines[3]['auth_id'] ?? $lines[3]['user_id'] ?? '' }}</P505>
+        <P506 para="Account3.AuthenticatePassword">{{ $lines[3]['password'] ?? '' }}</P506>
+        <P507 para="Account3.DispalyName">{{ $lines[3]['display_name'] ?? $lines[3]['auth_id'] ?? '' }}</P507>
         <P508 para="Account3.DnsMode">{{ $settings['htek_dns_mode'] ?? '' }}</P508>
         <P509 para="Account3.UserIdIsPhoneNumber">0</P509>
         <P510 para="Account3.SipRegistration">1</P510>
@@ -344,7 +378,7 @@
         <P591 para="Account3.SymmetricRTP">0</P591>
         <P1133 para="Account3.JitterBufferType">1</P1133>
         <P1132 para="Account3.JitterBufferLength">1</P1132>
-        <P523 para="Account3.AccountRingTone">{{ $settings['htek_account3_accountringtone'] ?? '' }}</P523>
+        <P523 para="Account3.AccountRingTone">{{ $settings['htek_account3_accountringtone'] ?? $settings['htek_account3_rccountringtone'] ?? '' }}</P523>
         <P1885 para="Account3.RingTimeout">60</P1885>
         <P1672 para="Account3.Use#AsDialKey">1</P1672>
         <P4202 para="Account3.DialPlan">{[x*]+}</P4202>
@@ -424,20 +458,20 @@
         <P20972 para="Account3.SubscribeExpires">300</P20972>
         <P20978 para="Account3.SCABargeIn">0</P20978>
         <!--Account4/Basic-->
-        <P601 para="Account4.Active">1</P601>
-        <P602 para="Account4.Sipserver" />
-        <P989 para="Account4.FailoverSipserver" />
+        <P601 para="Account4.Active">{{ isset($lines[4]) ? 1 : 0 }}</P601>
+        <P602 para="Account4.Sipserver">{{ isset($lines[4]) ? $address(($lines[4]['server_address_primary'] ?? '') ?: ($lines[4]['server_address'] ?? $domain_name), $lines[4]['sip_port'] ?? null) : '' }}</P602>
+        <P989 para="Account4.FailoverSipserver">{{ $address($lines[4]['server_address_secondary'] ?? null, $lines[4]['sip_port'] ?? null) }}</P989>
         <P8854 para="Account4.SecondFailoverSipserver" />
         <P4570 para="Account4.PreferPrimaryServer">0</P4570>
-        <P603 para="Account4.OutboundProxy" />
-        <P20050 para="Account4.BackUpOutboundProxy" />
-        <P1030 para="Account4.SipTransport">0</P1030>
+        <P603 para="Account4.OutboundProxy">{{ $address($lines[4]['outbound_proxy_primary'] ?? null, $lines[4]['sip_port'] ?? null) }}</P603>
+        <P20050 para="Account4.BackUpOutboundProxy">{{ $address($lines[4]['outbound_proxy_secondary'] ?? null, $lines[4]['sip_port'] ?? null) }}</P20050>
+        <P1030 para="Account4.SipTransport">{{ $transports[strtolower($lines[4]['sip_transport'] ?? '')] ?? 0 }}</P1030>
         <P614 para="Account4.NatTraversal">2</P614>
-        <P20003 para="Account4.Label" />
-        <P604 para="Account4.SipUserId" />
-        <P605 para="Account4.AuthenticateID" />
-        <P606 para="Account4.AuthenticatePassword" />
-        <P607 para="Account4.DispalyName" />
+        <P20003 para="Account4.Label">{{ $lines[4]['display_name'] ?? $lines[4]['auth_id'] ?? '' }}</P20003>
+        <P604 para="Account4.SipUserId">{{ $lines[4]['user_id'] ?? $lines[4]['auth_id'] ?? '' }}</P604>
+        <P605 para="Account4.AuthenticateID">{{ $lines[4]['auth_id'] ?? $lines[4]['user_id'] ?? '' }}</P605>
+        <P606 para="Account4.AuthenticatePassword">{{ $lines[4]['password'] ?? '' }}</P606>
+        <P607 para="Account4.DispalyName">{{ $lines[4]['display_name'] ?? $lines[4]['auth_id'] ?? '' }}</P607>
         <P608 para="Account4.DnsMode">0</P608>
         <P609 para="Account4.UserIdIsPhoneNumber">0</P609>
         <P610 para="Account4.SipRegistration">1</P610>
@@ -446,7 +480,7 @@
         <P1013 para="Account4.OutCallWithoutReg">1</P1013>
         <P613 para="Account4.LocalSipPort">5360</P613>
         <P678 para="Account4.UseRandomPort">0</P678>
-        <P626 para="Account4.VoiceMailId" />
+        <P626 para="Account4.VoiceMailId">{{ $settings['voicemail_number'] ?? '' }}</P626>
         <P139 para="Account4.RPort">0</P139>
         <P1103 para="Account4.RFC2543Hold">1</P1103>
         <P8778 para="Account4.ConnectMode">0</P8778>
@@ -473,7 +507,7 @@
         <P691 para="Account4.SymmetricRTP">0</P691>
         <P1233 para="Account4.JitterBufferType">1</P1233>
         <P1232 para="Account4.JitterBufferLength">1</P1232>
-        <P623 para="Account4.AccountRingTone">{{ $settings['htek_account4_accountringtone'] ?? '' }}</P623>
+        <P623 para="Account4.AccountRingTone">{{ $settings['htek_account4_accountringtone'] ?? $settings['htek_account4_rccountringtone'] ?? '' }}</P623>
         <P1886 para="Account4.RingTimeout">60</P1886>
         <P1772 para="Account4.Use#AsDialKey">1</P1772>
         <P4203 para="Account4.DialPlan">{[x*]+}</P4203>
@@ -554,7 +588,7 @@
         <P20979 para="Account4.SCABargeIn">0</P20979>
         <!--Network/Basic-->
         <P8 para="IPv4WanMode">0</P8>
-        <P146 para="DHCPHostName">UC903-{{ $mac }}</P146>
+        <P146 para="DHCPHostName">UC926-{{ $mac }}</P146>
         <P147 para="DHCPDomain" />
         <P148 para="DHCPVendor" />
         <P149 para="DHCPUserClass" />
@@ -587,11 +621,7 @@
         <P95 para="DNSServerLast8Bit">8</P95>
         <P189 para="ReplyToICMP">1</P189>
         <P190 para="HttpAccess">1</P190>
-        @if(isset($settings['htek_pcport_mode']))
-        <P231 para="PcPort">{{ $settings['htek_pcport_mode'] }}</P231>
-        @else
-        <P231 para="PcPort">1</P231>
-        @endif
+        <P231 para="PcPort">{{ $settings['htek_pcport_mode'] ?? ($hasExpansionKeys ? 2 : 1) }}</P231>
         <P111 para="IPAddress">192.168.22.1</P111>
         <P110 para="SubnetMask">255.255.255.0</P110>
         <P112 para="IPLeaseTime">24</P112>
@@ -657,79 +687,25 @@
         <P8684 para="DhcpVlan">0</P8684>
         <!--FunctionKeys-->
 
-        <!--FunctionKeys/LineKey1-->
-        <P41200 para="linekey1.Type">{{ $settings['line_key_type_1'] ?? '' }}</P41200>
+        @for ($slot = 1; $slot <= $mainKeyCount; $slot++)
+        @php
+            if ($slot <= 4) {
+                $offset = $slot - 1;
+                $codes = [41200 + $offset, 41300 + $offset, 41400 + $offset, 41500 + $offset, 41600 + $offset];
+            } else {
+                $base = 20200 + ($slot - 5) * 5;
+                $codes = range($base, $base + 4);
+            }
+        @endphp
+        @if ($slot === 1)
         <P20600 para="LineKey1.Mode">0</P20600>
-        <P41300 para="linekey1.Value">{{ $settings['line_key_value_1'] ?? '' }}</P41300>
-        <P41400 para="linekey1.Label">{{ $settings['line_key_label_1'] ?? '' }}</P41400>
-        <P41500 para="linekey1.Account">{{ $settings['line_key_line_1'] ?? '' }}</P41500>
-        <P41600 para="linekey1.PickupCode">**</P41600>
-        <!--FunctionKeys/LineKey2-->
-        <P41201 para="LineKey2.Type">{{ $settings['line_key_type_2'] ?? '' }}</P41201>
-        <P41301 para="LineKey2.Value">{{ $settings['line_key_value_2'] ?? '' }}</P41301>
-        <P41401 para="LineKey2.Label">{{ $settings['line_key_label_2'] ?? '' }}</P41401>
-        <P41501 para="LineKey2.Account">{{ $settings['line_key_line_2'] ?? '' }}</P41501>
-        <P41601 para="LineKey2.PickupCode">**</P41601>
-        <!--FunctionKeys/LineKey3-->
-        <P41202 para="LineKey3.Type">{{ $settings['line_key_type_3'] ?? '' }}</P41202>
-        <P41302 para="LineKey3.Value">{{ $settings['line_key_value_3'] ?? '' }}</P41302>
-        <P41402 para="LineKey3.Label">{{ $settings['line_key_label_3'] ?? '' }}</P41402>
-        <P41502 para="LineKey3.Account">{{ $settings['line_key_line_3'] ?? '' }}</P41502>
-        <P41602 para="LineKey3.PickupCode" />
-        <!--FunctionKeys/LineKey4-->
-        <P41203 para="LineKey4.Type">{{ $settings['line_key_type_4'] ?? '' }}</P41203>
-        <P41303 para="LineKey4.Value">{{ $settings['line_key_value_4'] ?? '' }}</P41303>
-        <P41403 para="LineKey4.Label">{{ $settings['line_key_label_4'] ?? '' }}</P41403>
-        <P41503 para="LineKey4.Account">{{ $settings['line_key_line_4'] ?? '' }}</P41503>
-        <P41603 para="LineKey4.PickupCode" />
-        <!--FunctionKeys/LineKey5-->
-        <P20200 para="LineKey5.Type">{{ $settings['line_key_type_5'] ?? '' }}</P20200>
-        <P20201 para="LineKey5.Value">{{ $settings['line_key_value_5'] ?? '' }}</P20201>
-        <P20202 para="LineKey5.Label">{{ $settings['line_key_label_5'] ?? '' }}</P20202>
-        <P20203 para="LineKey5.Account">{{ $settings['line_key_line_5'] ?? '' }}</P20203>
-        <P20204 para="LineKey5.PickupCode" />
-        <!--FunctionKeys/LineKey6-->
-        <P20205 para="LineKey6.Type">{{ $settings['line_key_type_6'] ?? '' }}</P20205>
-        <P20206 para="LineKey6.Value">{{ $settings['line_key_value_6'] ?? '' }}</P20206>
-        <P20207 para="LineKey6.Label">{{ $settings['line_key_label_6'] ?? '' }}</P20207>
-        <P20208 para="LineKey6.Account">{{ $settings['line_key_line_6'] ?? '' }}</P20208>
-        <P20209 para="LineKey6.PickupCode" />
-        <!--FunctionKeys/LineKey7-->
-        <P20210 para="LineKey7.Type">{{ $settings['line_key_type_7'] ?? '' }}</P20210>
-        <P20211 para="LineKey7.Value">{{ $settings['line_key_value_7'] ?? '' }}</P20211>
-        <P20212 para="LineKey7.Label">{{ $settings['line_key_label_7'] ?? '' }}</P20212>
-        <P20213 para="LineKey7.Account">{{ $settings['line_key_line_7'] ?? '' }}</P20213>
-        <P20214 para="LineKey7.PickupCode" />
-        <!--FunctionKeys/LineKey8-->
-        <P20215 para="LineKey8.Type">{{ $settings['line_key_type_8'] ?? '' }}</P20215>
-        <P20216 para="LineKey8.Value">{{ $settings['line_key_value_8'] ?? '' }}</P20216>
-        <P20217 para="LineKey8.Label">{{ $settings['line_key_label_8'] ?? '' }}</P20217>
-        <P20218 para="LineKey8.Account">{{ $settings['line_key_line_8'] ?? '' }}</P20218>
-        <P20219 para="LineKey8.PickupCode" />
-        <!--FunctionKeys/LineKey9-->
-        <P20220 para="LineKey9.Type">{{ $settings['line_key_type_9'] ?? '' }}</P20220>
-        <P20221 para="LineKey9.Value">{{ $settings['line_key_value_9'] ?? '' }}</P20221>
-        <P20222 para="LineKey9.Label">{{ $settings['line_key_label_9'] ?? '' }}</P20222>
-        <P20223 para="LineKey9.Account">{{ $settings['line_key_line_9'] ?? '' }}</P20223>
-        <P20224 para="LineKey9.PickupCode" />
-        <!--FunctionKeys/LineKey10-->
-        <P20225 para="LineKey10.Type">{{ $settings['line_key_type_10'] ?? '' }}</P20225>
-        <P20226 para="LineKey10.Value">{{ $settings['line_key_value_10'] ?? '' }}</P20226>
-        <P20227 para="LineKey10.Label">{{ $settings['line_key_label_10'] ?? '' }}</P20227>
-        <P20228 para="LineKey10.Account">{{ $settings['line_key_line_10'] ?? '' }}</P20228>
-        <P20229 para="LineKey10.PickupCode" />
-        <!--FunctionKeys/LineKey11-->
-        <P20230 para="LineKey11.Type">{{ $settings['line_key_type_11'] ?? '' }}</P20230>
-        <P20231 para="LineKey11.Value">{{ $settings['line_key_value_11'] ?? '' }}</P20231>
-        <P20232 para="LineKey11.Label">{{ $settings['line_key_label_11'] ?? '' }}</P20232>
-        <P20233 para="LineKey11.Account">{{ $settings['line_key_line_11'] ?? '' }}</P20233>
-        <P20234 para="LineKey11.PickupCode" />
-        <!--FunctionKeys/LineKey12-->
-        <P20235 para="LineKey12.Type">{{ $settings['line_key_type_12'] ?? '' }}</P20235>
-        <P20236 para="LineKey12.Value">{{ $settings['line_key_value_12'] ?? '' }}</P20236>
-        <P20237 para="LineKey12.Label">{{ $settings['line_key_label_12'] ?? '' }}</P20237>
-        <P20238 para="LineKey12.Account">{{ $settings['line_key_line_12'] ?? '' }}</P20238>
-        <P20239 para="LineKey12.PickupCode" />
+        @endif
+        <P{{ $codes[0] }} para="LineKey{{ $slot }}.Type">{{ $settings['line_key_type_' . $slot] ?? 0 }}</P{{ $codes[0] }}>
+        <P{{ $codes[1] }} para="LineKey{{ $slot }}.Value">{{ $settings['line_key_value_' . $slot] ?? '' }}</P{{ $codes[1] }}>
+        <P{{ $codes[2] }} para="LineKey{{ $slot }}.Label">{{ $settings['line_key_label_' . $slot] ?? '' }}</P{{ $codes[2] }}>
+        <P{{ $codes[3] }} para="LineKey{{ $slot }}.Account">{{ $settings['line_key_line_' . $slot] ?? '' }}</P{{ $codes[3] }}>
+        <P{{ $codes[4] }} para="LineKey{{ $slot }}.PickupCode">{{ $settings['line_key_pickup_' . $slot] ?? ($slot <= 2 ? '**' : '') }}</P{{ $codes[4] }}>
+        @endfor
 
         <!--FunctionKeys/MemoryKey-->
         @foreach(($keys['memory'] ?? []) as $row)
@@ -816,11 +792,7 @@
         <P1300 para="Preference.KeypadDTMFTone">0</P1300>
         <P249 para="Preference.MICVolumeAmplification">0</P249>
         <P8683 para="Preference.BacklightTime">0</P8683>
-        @if(isset($settings['htek_screentimeout']))
-        <P8940 para="Preference.ScreenTimeOut">{{ $settings['htek_screentimeout'] }}</P8940>
-        @else
-        <P8940 para="Preference.ScreenTimeOut">4</P8940>
-        @endif
+        <P8940 para="Preference.ScreenTimeOut">{{ $settings['htek_screentimeout'] ?? 4 }}</P8940>
         <P8950 para="Preference.ScreenSaverType">1</P8950>
         @if(isset($settings['htek_account1_ringtone']))
         <P8721 para="Account1.AccountRingTone">{{ $settings['htek_account1_ringtone'] }}</P8721>
@@ -941,7 +913,7 @@
         <!--Setting/SoftKeyLayout-->
         <P8751 para="SoftKeyLayout.CustomSoftkey">1</P8751>
         <!--Directory-->
-        
+
         <!--Directory/LDAP-->
         <P5430 para="LDAP.NameFilter">(cn=%)</P5430>
         <P5431 para="LDAP.NumberFilter">(|(telephoneNumber=%)(Mobile=%))</P5431>
@@ -1048,38 +1020,20 @@
         <P8686 para="GlobalConfig.OEMTag">HANLONG</P8686>
         <P8951 para="GlobalConfig.LogoText" />
         <P40000 para="GlobalConfig.UserAgent" />
-        
-        <!--Add Config for Expansion 1-->
-        <!-- Optimized Expansion Key Loop (221 Keys) -->
-        @php
-            $exp_modules = [
-                ['name' => 'Exp1_1', 'count' => 20],
-                ['name' => 'Exp1_2', 'count' => 20],
-                ['name' => 'Exp2_1', 'count' => 20],
-                ['name' => 'Exp2_2', 'count' => 20],
-                ['name' => 'Exp3_1', 'count' => 20],
-                ['name' => 'Exp3_2', 'count' => 20],
-                ['name' => 'Exp4_1', 'count' => 20],
-                ['name' => 'Exp4_2', 'count' => 20],
-                ['name' => 'Exp5_1', 'count' => 20],
-                ['name' => 'Exp5_2', 'count' => 20],
-                ['name' => 'Exp6_1', 'count' => 20],
-                ['name' => 'Exp6_2', 'count' => 20],
-            ];
-            $current_p = 60000;
-            $total_key_index = 1;
-        @endphp
 
-        @foreach($exp_modules as $mod)
-            @for($i = 1; $i <= $mod['count']; $i++)
-<P{{ $current_p++ }} para="{{ $mod['name'] }}_{{ $i }}.KeyType">{{ $settings['expansion_key_type_' . $total_key_index] ?? '' }}</P{{ $current_p - 1 }}>
-<P{{ $current_p++ }} para="{{ $mod['name'] }}_{{ $i }}.Value">{{ $settings['expansion_key_value_' . $total_key_index] ?? '' }}</P{{ $current_p - 1 }}>
-<P{{ $current_p++ }} para="{{ $mod['name'] }}_{{ $i }}.Label">{{ $settings['expansion_key_label_' . $total_key_index] ?? '' }}</P{{ $current_p - 1 }}>
-<P{{ $current_p++ }} para="{{ $mod['name'] }}_{{ $i }}.Account">{{ $settings['expansion_key_line_' . $total_key_index] ?? '' }}</P{{ $current_p - 1 }}>
-<P{{ $current_p++ }} para="{{ $mod['name'] }}_{{ $i }}.PickupCode">{{ $settings['expansion_key_pickup_' . $total_key_index] ?? '' }}</P{{ $current_p - 1 }}>
-            @php $total_key_index++; @endphp
-            @endfor
-        @endforeach
+        @for ($slot = 1; $slot <= 240; $slot++)
+        @php
+            $module = intdiv($slot - 1, 40);
+            $position = ($slot - 1) % 40;
+            $base = 60000 + $module * 1000 + $position * 5;
+            $name = 'Exp' . ($module + 1) . '_' . (intdiv($position, 20) + 1) . '_' . ($position % 20 + 1);
+        @endphp
+        <P{{ $base }} para="{{ $name }}.KeyType">{{ $settings['expansion_key_type_' . $slot] ?? 0 }}</P{{ $base }}>
+        <P{{ $base + 1 }} para="{{ $name }}.Value">{{ $settings['expansion_key_value_' . $slot] ?? '' }}</P{{ $base + 1 }}>
+        <P{{ $base + 2 }} para="{{ $name }}.Label">{{ $settings['expansion_key_label_' . $slot] ?? '' }}</P{{ $base + 2 }}>
+        <P{{ $base + 3 }} para="{{ $name }}.Account">{{ $settings['expansion_key_line_' . $slot] ?? '' }}</P{{ $base + 3 }}>
+        <P{{ $base + 4 }} para="{{ $name }}.PickupCode">{{ $settings['expansion_key_pickup_' . $slot] ?? '' }}</P{{ $base + 4 }}>
+        @endfor
 
         <!--Add Config for Multicast Paging-->
         <P20021 para="MulticastPaging1.Value" />
@@ -1132,7 +1086,7 @@
         <P20076 para="DSTStartTime-Month">{{ $settings['htek_dststarttime-month'] ?? '' }}</P20076>
         <P20077 para="DSTStartTime-Day">{{ $settings['htek_dststarttime-day'] ?? '' }}</P20077>
         <P20078 para="DSTStartTime-Hour">{{ $settings['htek_dststarttime-hour'] ?? '' }}</P20078>
-        <P20079 para="DSTEndTime-Month">{{ $settings['htek_dstendttime-month'] ?? '' }}</P20079>
+        <P20079 para="DSTEndTime-Month">{{ $settings['htek_dstsendtime-month'] ?? $settings['htek_dstendttime-month'] ?? '' }}</P20079>
         <P20080 para="DSTEndTime-Day">{{ $settings['htek_dstsendtime-day'] ?? '' }}</P20080>
         <P20081 para="DSTEndTime-Hour">{{ $settings['htek_dstsendtime-hour'] ?? '' }}</P20081>
         <P20082 para="VoiceMesgStatus">0</P20082>

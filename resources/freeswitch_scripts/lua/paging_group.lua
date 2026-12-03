@@ -74,6 +74,7 @@ end
 local function page(targets, variables)
 	local common = "sip_h_Call-Info=<sip:" .. domain_name .. ">;answer-after=0"
 		.. ",sip_h_Alert-Info='Ring Answer'"
+		.. ",media_timeout_audio=0" -- Listen-only members may send no RTP.
 		.. ",hangup_after_bridge=false"
 		.. ",call_timeout=30"
 		.. ",origination_caller_id_name='" .. caller_id_name .. "'"

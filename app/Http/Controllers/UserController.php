@@ -92,6 +92,15 @@ class UserController extends Controller
             ->where('domain_uuid', $currentDomain)
             ->select($select);
 
+        if (userCheckPermission('location_view')) {
+            $userQuery->with([
+                'locations' => fn ($query) => $query
+                    ->select(['locations.location_uuid', 'locations.name'])
+                    ->where('locations.domain_uuid', $currentDomain)
+                    ->orderBy('locations.name'),
+            ]);
+        }
+
         // Directory provenance is only worth querying -- or surfacing in the UI --
         // when this account actually has a directory configured. Installs that
         // never touch Active Directory pay nothing and see no trace of it.

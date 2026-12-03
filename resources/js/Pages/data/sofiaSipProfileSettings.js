@@ -117,10 +117,6 @@ export const SOFIA_SIP_SETTINGS = [
     { name: "send-presence-on-register", group: "Presence", type: "text", description: "Send presence probe on register (true/false/first-only).", get translatedDescription() { return trans("Send presence probe on register (true/false/first-only)."); } },
 
     // ── Timers & Advanced ───────────────────────────────────────────────────
-    { name: "rtp-timeout-sec", group: "Timers & Advanced", type: "number", description: "Drop a call after this many seconds without RTP.", get translatedDescription() { return trans("Drop a call after this many seconds without RTP."); } },
-    { name: "rtp-hold-timeout-sec", group: "Timers & Advanced", type: "number", description: "RTP timeout while a call is on hold.", get translatedDescription() { return trans("RTP timeout while a call is on hold."); } },
-    { name: "media_timeout", group: "Timers & Advanced", type: "number", description: "Drop a call after this many seconds without media.", get translatedDescription() { return trans("Drop a call after this many seconds without media."); } },
-    { name: "media_hold_timeout", group: "Timers & Advanced", type: "number", description: "Media timeout while a call is on hold.", get translatedDescription() { return trans("Media timeout while a call is on hold."); } },
     { name: "enable-timer", group: "Timers & Advanced", type: "boolean", options: BOOL, description: "Enable RFC4028 session timers.", get translatedDescription() { return trans("Enable RFC4028 session timers."); } },
     { name: "minimum-session-expires", group: "Timers & Advanced", type: "number", description: "Minimum Session-Expires value to accept.", get translatedDescription() { return trans("Minimum Session-Expires value to accept."); } },
     { name: "session-timeout", group: "Timers & Advanced", type: "text", description: "Default session timeout in seconds, or false to disable.", get translatedDescription() { return trans("Default session timeout in seconds, or false to disable."); } },
@@ -178,8 +174,6 @@ export const SIP_PROFILE_TEMPLATES = {
             ["outbound-codec-prefs", "$${global_codec_prefs}"],
             ["inbound-codec-negotiation", "generous"],
             ["nat-options-ping", "true"],
-            ["rtp-timeout-sec", "300"],
-            ["rtp-hold-timeout-sec", "1800"],
             ["tls", "false"],
         ],
     },
@@ -213,8 +207,6 @@ export const SIP_PROFILE_TEMPLATES = {
             ["session-timeout", "false"],
             ["dtmf-type", "rfc2833"],
             ["local-network-acl", "localnet.auto"],
-            ["media_hold_timeout", "1800"],
-            ["media_timeout", "300"],
             ["track-calls", "false"],
             ["odbc-dsn", null],
             ["manage-presence", "false"],

@@ -26,6 +26,20 @@ class DatabaseSeeder extends Seeder
     public const DEFAULT_SETTINGS_APP_UUID = '2c2453c0-1bea-4475-9f44-4d969650de09';
 
     private const APPLICATION_PERMISSIONS = [
+        'f4b3b3d2-6287-489c-2a00-64529e46f2d7' => [
+            'name' => 'Menu Manager',
+            'permissions' => [
+                'menu_view' => ['superadmin'],
+                'menu_add' => ['superadmin'],
+                'menu_edit' => ['superadmin'],
+                'menu_delete' => ['superadmin'],
+                'menu_item_add' => ['superadmin'],
+                'menu_item_edit' => ['superadmin'],
+                'menu_item_delete' => ['superadmin'],
+                'menu_item_group_add' => ['superadmin'],
+                'menu_item_group_delete' => ['superadmin'],
+            ],
+        ],
         self::DEFAULT_SETTINGS_APP_UUID => [
             'name' => 'Default Settings',
             'permissions' => [
@@ -1764,6 +1778,7 @@ class DatabaseSeeder extends Seeder
         }
 
         $links = [
+            '/core/menu/menu.php' => '/menus',
             '/core/groups/groups.php' => '/groups',
             '/core/users/users.php' => '/users',
             '/core/users/user_edit.php?id=user' => '/my-account',
@@ -2514,11 +2529,35 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w5x_firmware',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => false,
+                'default_setting_description'   => 'Full firmware URL for the Yealink W52B base station used by the W52P and W56P.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w60b_firmware',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => false,
+                'default_setting_description'   => 'Full firmware URL for the Yealink W60B template. Use firmware compatible with the target phone model.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
                 'default_setting_subcategory'   => 'yealink_w70b_firmware',
                 'default_setting_name'          => 'text',
                 'default_setting_value'         => '',
                 'default_setting_enabled'       => false,
                 'default_setting_description'   => 'Full firmware URL for the Yealink W70B template. Use firmware compatible with the target phone model.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w80_firmware',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => false,
+                'default_setting_description'   => 'Full firmware URL for the Yealink W80 DECT manager.',
             ],
             [
                 'default_setting_category'      => 'provision',
@@ -2647,6 +2686,38 @@ class DatabaseSeeder extends Seeder
                 'default_setting_value'         => '',
                 'default_setting_enabled'       => true,
                 'default_setting_description'   => 'Wallpaper filename, including extension, for the Yealink T8W template.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w5x_wallpaper',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => 'Wallpaper URL for the Yealink W5X template.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w5x_wallpaper_filename',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => 'Wallpaper filename, including extension, for the Yealink W5X template.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w60b_wallpaper',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => 'Wallpaper URL for the Yealink W60B template.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'yealink_w60b_wallpaper_filename',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => 'Wallpaper filename, including extension, for the Yealink W60B template.',
             ],
             [
                 'default_setting_category'      => 'provision',

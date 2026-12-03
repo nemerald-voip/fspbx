@@ -13,7 +13,6 @@
     <param name="cache-expire" value="86400"/>
 
     <param name="odbc-dsn" value="$${dsn_system}"/>
-    <!--<param name="odbc-dsn" value="/var/www/fusionpbx/secure/fusionpbx.db"/>-->
 
     <!-- comment out sql to not setup a database (directory) lookup -->
     <param name="sql" value="

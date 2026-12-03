@@ -11,6 +11,8 @@ use App\Models\Groups;
 use App\Models\DefaultSettings;
 use App\Models\MenuLanguage;
 use App\Support\DefaultMenu;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Support\Facades\DB;
 
 class CreateFSPBXMenu extends Command
 {
@@ -42,10 +44,20 @@ class CreateFSPBXMenu extends Command
     public function handle()
     {
         $this->shouldUpdate = $this->option('update');
+
+        return DB::transaction(fn () => $this->createMenu());
+    }
+
+    private function createMenu(): int
+    {
         $menuName = 'fspbx';
         $menuDescription = 'FS PBX Default Menu';
 
-        // Check if the menu already exists
+        // Menu names can repeat, so serialize concurrent runs before looking up the shipped menu.
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ['menu:create-fspbx']);
+        }
+
         $menu = Menu::where('menu_name', $menuName)->first();
 
         if (!$menu) {
@@ -70,11 +82,6 @@ class CreateFSPBXMenu extends Command
             }
         }
 
-        // Update the default menu setting
-        if (! $this->shouldUpdate) {
-            $this->updateDefaultMenuSetting($menu->menu_uuid);
-        }
-
         $categories = DefaultMenu::categories();
 
         $this->info('Adding menu items...');
@@ -89,6 +96,10 @@ class CreateFSPBXMenu extends Command
                 $this->addMenuItem($menu, $subcategory, $subcategoryOrder, $parentUuid);
                 $subcategoryOrder++;
             }
+        }
+
+        if (! $this->shouldUpdate) {
+            $this->ensureDefaultMenuSetting($menu->menu_uuid);
         }
 
         $this->info("Menu '$menuName' and items processed successfully.");
@@ -188,33 +199,29 @@ class CreateFSPBXMenu extends Command
         }
     }
 
-    /**
-     * Update the default menu UUID in v_default_settings.
-     *
-     * @param string $newMenuUuid
-     */
-    private function updateDefaultMenuSetting(string $newMenuUuid)
+    private function ensureDefaultMenuSetting(string $menuUuid): void
     {
-        $defaultSetting = DefaultSettings::where('default_setting_subcategory', 'menu')
-            ->where('default_setting_name', 'uuid')
-            ->first();
-
-        if (!$defaultSetting) {
-            $this->error("Default setting for 'menu -> uuid' not found.");
+        $key = [
+            'default_setting_category' => 'domain',
+            'default_setting_subcategory' => 'menu',
+            'default_setting_name' => 'uuid',
+        ];
+        $setting = DefaultSettings::where($key)->lockForUpdate()->first();
+        if ($setting) {
+            $assigned = $setting->default_setting_value;
+            if ($assigned !== $menuUuid && !(Str::isUuid($assigned) && Menu::whereKey($assigned)->exists())) {
+                $setting->update(['default_setting_value' => $menuUuid]);
+            }
             return;
         }
 
-        $oldValue = $defaultSetting->default_setting_value;
-
-        if ($oldValue === $newMenuUuid) {
-            $this->info("Default menu UUID is already set to the new menu UUID. No changes made.");
-            return;
-        }
-
-        $defaultSetting->default_setting_value = $newMenuUuid;
-        $defaultSetting->update();
-
-        $this->info("Updated default menu UUID from '$oldValue' to '$newMenuUuid'.");
+        DefaultSettings::query()->insertOrIgnore($key + [
+            'default_setting_uuid' => 'da9aa071-5dd8-4955-b5a6-d3c60ce7d78a',
+            'app_uuid' => DatabaseSeeder::DEFAULT_SETTINGS_APP_UUID,
+            'default_setting_value' => $menuUuid,
+            'default_setting_enabled' => true,
+            'default_setting_description' => '',
+        ]);
     }
 
     /**
