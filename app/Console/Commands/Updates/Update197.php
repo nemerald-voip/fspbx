@@ -14,16 +14,11 @@ use Throwable;
 
 class Update197
 {
-    private const MENU_CLASS_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/resources/classes/menu.php';
-
-    private const MENU_CLASS_PATH = 'public/resources/classes/menu.php';
-
     private const PUBLIC_REPOSITORY_RAW_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/';
 
-    private const LEGACY_DASHBOARD_CALLER_FILES = [
-        'fusionpbx_index.php',
+    private const PUBLIC_FILES_TO_REPLACE = [
+        'resources/classes/menu.php',
         'resources/check_auth.php',
-        'secure/index.php',
     ];
 
     private const LEGACY_GRANDSTREAM_WAVE_DIRECTORIES = [
@@ -36,10 +31,6 @@ class Update197
         'core/upgrade/app_config.php',
         'core/upgrade/app_menu.php',
         'core/upgrade/index.php',
-    ];
-
-    private const LEGACY_EDITOR_MENU_FILES = [
-        'app/edit/app_menu.php',
     ];
 
     private const LEGACY_CALL_BROADCAST_PERMISSIONS = [
@@ -153,20 +144,10 @@ class Update197
     public function apply(): bool
     {
         try {
-            if (! $this->downloadAndReplaceFile(
-                self::MENU_CLASS_URL,
-                base_path(self::MENU_CLASS_PATH),
-                'menu.php'
-            )) {
-                return false;
-            }
-
-            if (! $this->replaceLegacyDashboardCallerFiles()) {
-                return false;
-            }
-
-            if (! $this->replaceLegacyEditorMenuFiles()) {
-                return false;
+            foreach (self::PUBLIC_FILES_TO_REPLACE as $relativePath) {
+                if (! $this->downloadAndReplaceFile($relativePath)) {
+                    return false;
+                }
             }
 
             $updated = MenuItem::query()
@@ -251,36 +232,6 @@ class Update197
             ->update(['domain_setting_value' => '/dashboard']);
 
         echo "Updated {$menuItemsUpdated} legacy Dashboard menu item(s), {$defaultSettingsUpdated} default login destination(s), and {$domainSettingsUpdated} account login destination(s).\n";
-    }
-
-    private function replaceLegacyDashboardCallerFiles(): bool
-    {
-        foreach (self::LEGACY_DASHBOARD_CALLER_FILES as $relativePath) {
-            if (! $this->downloadAndReplaceFile(
-                self::PUBLIC_REPOSITORY_RAW_URL.$relativePath,
-                public_path($relativePath),
-                $relativePath
-            )) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private function replaceLegacyEditorMenuFiles(): bool
-    {
-        foreach (self::LEGACY_EDITOR_MENU_FILES as $relativePath) {
-            if (! $this->downloadAndReplaceFile(
-                self::PUBLIC_REPOSITORY_RAW_URL.$relativePath,
-                public_path($relativePath),
-                $relativePath
-            )) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private function replaceLegacyProvisionEditorMenuItem(): void
@@ -535,10 +486,11 @@ class Update197
         }
     }
 
-    private function downloadAndReplaceFile(string $url, string $filePath, string $fileName): bool
+    private function downloadAndReplaceFile(string $fileName): bool
     {
         try {
-            $response = Http::timeout(30)->get($url);
+            $filePath = public_path($fileName);
+            $response = Http::timeout(30)->get(self::PUBLIC_REPOSITORY_RAW_URL.$fileName);
 
             if (! $response->successful()) {
                 echo "Error downloading {$fileName}. Status Code: {$response->status()}\n";
