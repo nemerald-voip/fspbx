@@ -33,6 +33,7 @@ class CallRoutingOptionsService
             'ivrs' => ['label' => $translate ? __('Virtual Receptionist') : 'Virtual Receptionist', 'model' => IvrMenus::class, 'field' => 'ivr_menu_extension', 'name' => 'ivr_menu_name'],
             'business_hours' => ['label' => $translate ? __('Business Hours') : 'Business Hours', 'model' => BusinessHour::class, 'field' => 'extension', 'name' => 'name'],
             'time_conditions' => ['label' => $translate ? __('Schedule') : 'Schedule', 'model' => Dialplans::class, 'field' => 'dialplan_number', 'name' => 'dialplan_name'],
+            'custom_dialplans' => ['label' => $translate ? __('Custom Dialplan') : 'Custom Dialplan', 'model' => Dialplans::class, 'field' => 'dialplan_number', 'name' => 'dialplan_name'],
             'contact_centers' => ['label' => $translate ? __('Contact Center') : 'Contact Center', 'model' => CallCenterQueues::class, 'field' => 'queue_extension', 'name' => 'queue_name'],
             'bridges' => ['label' => $translate ? __('Bridge') : 'Bridge', 'model' => Bridge::class, 'field' => 'bridge_uuid', 'name' => 'bridge_name', 'handler' => 'bridge'],
             'faxes' => ['label' => $translate ? __('Fax') : 'Fax', 'model' => Faxes::class, 'field' => 'fax_extension', 'name' => 'fax_name'],
@@ -80,15 +81,9 @@ class CallRoutingOptionsService
             return [];
         }
 
-        return $this->buildOptions($definition['model'], $definition['field'], $definition['name']);
-    }
-
-    protected function buildOptions($model, string $extensionField, string $nameField = ''): array
-    {
-        // Create an instance of the model
-        $modelInstance = new $model;
-
-        $query = $this->targetQuery($model);
+        ['model' => $model, 'field' => $extensionField, 'name' => $nameField] = $definition;
+        $query = $this->targetQuery($model, $type);
+        $modelInstance = $query->getModel();
 
         if ($model === AiAgent::class) {
             $query->where('enabled', true)->where('provisioning_status', 'synced');
@@ -101,8 +96,7 @@ class CallRoutingOptionsService
                 ->whereNotNull('bridge_destination')->where('bridge_destination', '<>', '');
         }
 
-        // Apply specific conditions only for Dialplans
-        if ($model === Dialplans::class) {
+        if ($type === 'time_conditions') {
             $query->where('dialplan_enabled', 'true')
                 ->where('dialplan_number', '<>', '')
                 ->where('dialplan_xml', '~*', '(year|yday|mon|mday|week|mweek|wday|hour|minute|minute-of-day|time-of-day|date-time)=[^>]*');
@@ -135,9 +129,13 @@ class CallRoutingOptionsService
         return $options;
     }
 
-    private function targetQuery(string $model): Builder
+    private function targetQuery(string $model, string $type): Builder
     {
         $query = $model::query()->where('domain_uuid', $this->domainUuid);
+
+        if ($type === 'custom_dialplans') {
+            return $query->whereNotNull('domain_uuid')->routingDestination();
+        }
 
         if ($model === Voicemails::class) {
             $query->with(['extension' => function ($query) {
@@ -371,15 +369,7 @@ class CallRoutingOptionsService
 
             $domainUuid = $this->domainUuid;
 
-            $dialplan = Dialplans::where('dialplan_number', $destination)
-                ->where('dialplan_enabled', 'true')
-                ->where(function ($query) use ($domainUuid) {
-                    $query->where('domain_uuid', $domainUuid)
-                        ->orWhereNull('domain_uuid');
-                })
-                ->where('dialplan_context', '!=', 'public')
-                ->select('dialplan_uuid', 'dialplan_name', 'dialplan_number', 'dialplan_xml', 'dialplan_order')
-                ->first();
+            $dialplan = $this->dialplanForNumber($destination, forwarding: true);
 
             // If a Dialplan match is found, reverse-engineer it based on the XML and determine the type
             if ($dialplan) {
@@ -437,15 +427,7 @@ class CallRoutingOptionsService
         $extension = explode(' ', $destinationData)[0]; // Extracts '0600' from '0600 XML tenant.domain.net'
         $domainUuid = $this->domainUuid;
 
-        // Use regex and check in the Dialplan database to determine what this extension belongs to
-        $dialplan = Dialplans::where('dialplan_number', $extension)
-            ->where('dialplan_enabled', 'true')
-            ->where(function ($query) use ($domainUuid) {
-                $query->where('domain_uuid', $domainUuid)
-                    ->orWhereNull('domain_uuid');
-            })
-            ->select('dialplan_uuid', 'dialplan_name', 'dialplan_number', 'dialplan_xml', 'dialplan_order')
-            ->first();
+        $dialplan = $this->dialplanForNumber($extension);
 
         // If a Dialplan match is found, reverse-engineer it based on the XML and determine the type
         if ($dialplan) {
@@ -497,11 +479,35 @@ class CallRoutingOptionsService
             . ($voicemail->voicemail_description ? ' (' . $voicemail->voicemail_description . ')' : '');
     }
 
-    /**
-     * Map Dialplan data back to a routing option.
-     */
+    private function dialplanForNumber(string $number, bool $forwarding = false): ?Dialplans
+    {
+        $query = Dialplans::where('dialplan_number', $number)
+            ->where('dialplan_enabled', 'true')
+            ->where(fn ($q) => $q->where('domain_uuid', $this->domainUuid)->orWhereNull('domain_uuid'));
+
+        if ($forwarding) {
+            // Legacy forwarding ignores public dialplans unless the account explicitly offers one as a destination.
+            $query->where(fn ($q) => $q->where('dialplan_context', '!=', 'public')
+                ->orWhere(fn ($q) => $q->whereNotNull('domain_uuid')->where('dialplan_destination', 'true')));
+        }
+
+        return $query->orderByRaw('case when domain_uuid = ? and dialplan_destination = ? then 0 else 1 end', [$this->domainUuid, 'true'])
+            ->orderBy('dialplan_order')->orderBy('dialplan_uuid')->first();
+    }
+
     protected function mapDialplanToRoutingOption($dialplan, $extension)
     {
+        // A custom route can contain the same XML as a generated route or legacy schedule.
+        if ($this->domainUuid && $dialplan->domain_uuid === $this->domainUuid
+            && $dialplan->app_uuid !== Dialplans::TIME_CONDITION_APP_UUID && $dialplan->isRoutingDestination()) {
+            return [
+                'type' => 'custom_dialplans',
+                'extension' => $extension,
+                'option' => $dialplan->dialplan_uuid,
+                'name' => $this->optionName($dialplan, 'dialplan_number', 'dialplan_name'),
+            ];
+        }
+
         // Define regex patterns to determine what the dialplan matches
         $patterns = [
             'ring_groups' => '/ring_group_uuid=([0-9a-fA-F-]+)/',
@@ -521,7 +527,7 @@ class CallRoutingOptionsService
         ];
 
         foreach ($patterns as $type => $pattern) {
-            if (preg_match($pattern, $dialplan->dialplan_xml, $matches)) {
+            if (preg_match($pattern, $dialplan->dialplan_xml ?? '', $matches)) {
                 if ($type === 'business_hours') {
                     // For business hours, return the dialplan UUID as the option
                     return [
@@ -717,6 +723,7 @@ class CallRoutingOptionsService
             'faxes' => __("Fax"),
             'business_hours' => __('Business Hours'),
             'time_conditions' => __('Schedules'),
+            'custom_dialplans' => __('Custom Dialplan'),
             'bridges' => __('Bridge'),
             'call_flows' => __('Call Flow'),
             'dynamic_routes' => __('Dynamic Route'),
@@ -794,7 +801,7 @@ class CallRoutingOptionsService
 
         $model = new $definition['model'];
 
-        return $this->targetQuery($definition['model'])
+        return $this->targetQuery($definition['model'], $action)
             ->where($byDestination ? $definition['field'] : $model->getKeyName(), $value)->first();
     }
 
@@ -806,7 +813,7 @@ class CallRoutingOptionsService
             return false;
         }
 
-        return $this->targetQuery($definition['model'])->whereKey($uuid)
+        return $this->targetQuery($definition['model'], $action)->whereKey($uuid)
             ->where($definition['field'], $value)->exists();
     }
 
@@ -877,7 +884,8 @@ class CallRoutingOptionsService
         $extension = null;
         if (isset($definition['model'])) {
             $model = $definition['model'];
-            if (! $target instanceof $model || ! $this->domainUuid || $target->domain_uuid !== $this->domainUuid) {
+            if (! $target instanceof $model || ! $this->domainUuid || $target->domain_uuid !== $this->domainUuid
+                || ($action === 'custom_dialplans' && ! $target->isRoutingDestination())) {
                 throw ValidationException::withMessages(['target' => __('Select a valid routing target in this account.')]);
             }
 

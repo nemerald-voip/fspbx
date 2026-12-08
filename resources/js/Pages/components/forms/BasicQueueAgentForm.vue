@@ -162,7 +162,7 @@ const defaultValues = computed(() => ({
     agent_wrap_up_time: props.options?.item?.agent_wrap_up_time ?? 10,
     agent_reject_delay_time: props.options?.item?.agent_reject_delay_time ?? 90,
     agent_busy_delay_time: props.options?.item?.agent_busy_delay_time ?? 90,
-    agent_record: props.options?.item?.agent_record ?? "true",
+    agent_record: props.options?.item?.agent_record ?? "false",
 }));
 
 const contactOptions = computed(() => props.options?.contact_options ?? []);

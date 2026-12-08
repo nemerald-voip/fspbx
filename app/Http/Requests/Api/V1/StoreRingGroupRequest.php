@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Rules\RoutingTarget;
 use App\Rules\UniqueExtension;
+use App\Services\CallRoutingOptionsService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -34,63 +36,7 @@ class StoreRingGroupRequest extends FormRequest
 
             'ring_group_ringback' => ['sometimes', 'string'],
 
-            'timeout_action' => [
-                'sometimes',
-                Rule::in(\App\Services\CallRoutingOptionsService::destinationTypes()),
-            ],
-
-            'timeout_target' => [
-                'sometimes',
-                function ($attribute, $value, $fail) {
-                    $action = $this->input('timeout_action');
-
-                    // if an action *needs* a target (i.e. it is NOT one of these),
-                    // then timeout_target cannot be empty
-                    if (
-                        $action
-                        && ! in_array($action, [
-                            'company_directory',
-                            'check_voicemail',
-                            'hangup',
-                        ], true)
-                        && empty($value)
-                    ) {
-                        $fail('A target must be provided when action is selected.');
-                    }
-                },
-            ],
-
-
-            // Forwarding
-            'ring_group_forward_enabled' => ['sometimes', 'boolean'],
-            'forward_action' => [
-                'required_if:ring_group_forward_enabled,true',
-                Rule::in(\App\Services\CallRoutingOptionsService::forwardingDestinationTypes()),
-            ],
-            'forward_target' => [
-                'sometimes',
-                'present',
-                function ($attribute, $value, $fail) {
-                    $enabled = $this->boolean('ring_group_forward_enabled');
-                    $action = $this->input('forward_action');
-
-                    if ($enabled && $action && $action !== 'external' && empty($value)) {
-                        $fail('The forward target is required');
-                    }
-                },
-            ],
-            'forward_external_target' => [
-                'sometimes',
-                'present',
-                function ($attribute, $value, $fail) {
-                    $enabled = $this->boolean('ring_group_forward_enabled');
-                    $action = $this->input('forward_action');
-
-                    if ($enabled && $action === 'external' && empty($value)) {
-                        $fail('The forward target is required');
-                    }
-                },
-            ],
+            ...$this->routingRules(),
 
             // Caller ID / prefixes
             'ring_group_cid_name_prefix' => ['nullable', 'string', 'max:20'],
@@ -112,6 +58,27 @@ class StoreRingGroupRequest extends FormRequest
             'members.*.destination_prompt' => ['required_with:members', 'boolean'],
             'members.*.destination_enabled' => ['required_with:members', 'boolean'],
 
+        ];
+    }
+
+    protected function routingRules(): array
+    {
+        $timeout = $this->input('timeout_action');
+        $forward = $this->input('forward_action');
+        $forwardEnabled = $this->boolean('ring_group_forward_enabled');
+        $domainUuid = (string) $this->route('domain_uuid');
+
+        return [
+            'timeout_action' => ['sometimes', Rule::in(CallRoutingOptionsService::destinationTypes())],
+            'timeout_target' => $timeout === 'custom_dialplans'
+                ? [new RoutingTarget('timeout_action', byDestination: true, domainUuid: $domainUuid)]
+                : ['sometimes', Rule::requiredIf(is_string($timeout) && CallRoutingOptionsService::requiresTarget($timeout))],
+            'ring_group_forward_enabled' => ['sometimes', 'boolean'],
+            'forward_action' => ['required_if:ring_group_forward_enabled,true', Rule::in(CallRoutingOptionsService::forwardingDestinationTypes())],
+            'forward_target' => $forwardEnabled && $forward === 'custom_dialplans'
+                ? [new RoutingTarget('forward_action', byDestination: true, domainUuid: $domainUuid)]
+                : ['sometimes', Rule::requiredIf($forwardEnabled && filled($forward) && $forward !== 'external')],
+            'forward_external_target' => ['sometimes', Rule::requiredIf($forwardEnabled && $forward === 'external')],
         ];
     }
 

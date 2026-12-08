@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Session;
@@ -9,6 +10,8 @@ use Illuminate\Support\Facades\Session;
 class Dialplans extends Model
 {
     use HasFactory, \App\Models\Traits\TraitUuid;
+
+    public const TIME_CONDITION_APP_UUID = '4b821450-926b-175a-af93-a03c441818b1';
 
     protected $table = "v_dialplans";
 
@@ -64,6 +67,19 @@ class Dialplans extends Model
     public function fax()
     {
         return $this->hasOne(Faxes::class,'dialplan_uuid','dialplan_uuid');
+    }
+
+    public function scopeRoutingDestination(Builder $query): Builder
+    {
+        return $query->where('dialplan_enabled', 'true')
+            ->where('dialplan_destination', 'true')
+            ->where('dialplan_number', '<>', '');
+    }
+
+    public function isRoutingDestination(): bool
+    {
+        return $this->dialplan_enabled && in_array($this->dialplan_destination, [true, 'true'], true)
+            && filled($this->dialplan_number);
     }
 
     /**

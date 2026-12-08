@@ -105,7 +105,7 @@ class BasicQueueService
                 'agent_wrap_up_time' => (string) ($validated['agent_wrap_up_time'] ?? 10),
                 'agent_reject_delay_time' => (string) ($validated['agent_reject_delay_time'] ?? 90),
                 'agent_busy_delay_time' => (string) ($validated['agent_busy_delay_time'] ?? 90),
-                'agent_record' => $validated['agent_record'] ?? 'true',
+                'agent_record' => $validated['agent_record'] ?? $agent->agent_record ?? 'false',
                 $isNew ? 'insert_date' : 'update_date' => now(),
                 $isNew ? 'insert_user' : 'update_user' => session('user_uuid'),
             ])->save();
@@ -122,6 +122,7 @@ class BasicQueueService
             // The XML handler reads through another database connection.
             DB::afterCommit(function () use ($agent, $isNew) {
                 $this->clearCaches();
+                $this->reloadXml();
                 $this->refreshRuntimeAgent($agent, $isNew);
             });
 
@@ -382,7 +383,7 @@ class BasicQueueService
         $this->writeCallCenterXml();
         app(DialplanService::class)->clearDialplanCache(session('domain_name'));
         FusionCache::clear('dialplan:' . session('domain_name'));
-        FusionCache::clear('configuration:callcenter.conf*');
+        FusionCache::clearPattern('configuration:callcenter.conf*');
     }
 
     private function reloadRuntimeQueues(Collection $queues, bool $reloadXml = true): void
@@ -713,7 +714,7 @@ class BasicQueueService
                     $this->xml($agent->agent_name),
                     $this->xml($domainName),
                     $this->xml($agent->agent_type ?: 'callback'),
-                    $this->xml($this->agentContact($agent)),
+                    $this->xml($this->agentContact($agent, $domainName)),
                     $preserveStatus ? '' : ' status="'.$this->xml($agent->agent_status ?: 'Logged Out').'"',
                     $this->xml($agent->agent_no_answer_delay_time ?? '30'),
                     $this->xml($agent->agent_max_no_answer ?? '0'),
@@ -764,22 +765,22 @@ class BasicQueueService
         return $sound;
     }
 
-    private function agentContact(CallCenterAgents $agent): string
+    private function agentContact(CallCenterAgents $agent, string $domainName): string
     {
         $contact = (string) $agent->agent_contact;
-        $timeout = (string) ($agent->agent_call_timeout ?: '20');
-
-        if (! str_contains($contact, '}')) {
-            return "{call_timeout={$timeout}}" . $contact;
+        $variables = [];
+        if (! str_contains($contact, 'call_timeout=')) {
+            $variables[] = 'call_timeout=' . ($agent->agent_call_timeout ?: '20');
         }
 
-        if (str_contains($contact, 'call_timeout')) {
-            return $contact;
+        if ($agent->agent_record === 'true') {
+            // mod_callcenter expands the member's UUID before originating the agent leg.
+            $file = '${recordings_dir}/' . $domainName . '/archive/${strftime(%Y)}/${strftime(%b)}/${strftime(%d)}/${uuid}.${record_ext}';
+            $variables[] = "fspbx_agent_record_file='{$file}'";
+            $variables[] = "execute_on_pre_bridge_fspbx_agent_recording='lua extension_recording.lua agent'";
         }
 
-        $position = strrpos($contact, '}');
-
-        return substr($contact, 0, $position) . ",call_timeout={$timeout}" . substr($contact, $position);
+        return $variables ? '{' . implode(',', $variables) . '}' . $contact : $contact;
     }
 
     private function queueGreetingPath(CallCenterQueues $queue): ?string

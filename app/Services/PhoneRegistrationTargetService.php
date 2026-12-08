@@ -225,6 +225,7 @@ class PhoneRegistrationTargetService
                 'extension',
                 'user_context',
                 'effective_caller_id_name',
+                'user_record',
             ]);
 
         if (! $extension) {

@@ -104,6 +104,31 @@ class PhoneRegistrationTargetServiceTest extends TestCase
         $this->assertSame('fresh-call', $groups[0]['registrations'][0]['call_id']);
     }
 
+    public function test_callback_dialing_passes_the_saved_mode_and_makes_off_explicit(): void
+    {
+        $domain = new Domain();
+        $domain->domain_name = 'example.test';
+        $extension = new Extensions(['extension' => '101']);
+        $esl = Mockery::mock(FreeswitchEslService::class);
+        $esl->shouldReceive('disconnect');
+        $targets = Mockery::mock(PhoneRegistrationTargetService::class)->makePartial();
+        $group = $this->group('generic', '10.0.0.5', 'call-a', 10);
+        $group['registrations'][0]['contact'] = 'sip:101@10.0.0.5:5060';
+        $targets->shouldReceive('resolveCandidates')->andReturn([
+            'extension' => $extension, 'domain' => $domain, 'groups' => collect([$group]),
+        ]);
+
+        $service = new ClickToDialService($targets);
+        foreach (['local' => 'local', 'inbound' => 'inbound', 'outbound' => 'outbound', 'all' => 'all', 'true' => 'off', '' => 'off'] as $stored => $mode) {
+            $extension->user_record = $stored ?: null;
+            $result = $service->makeCall($esl, '101', 'example.test', '200', ['dry_run' => true]);
+            $this->assertStringContainsString(
+                "set:fspbx_phone_control_user_record={$mode},transfer:200 XML example.test",
+                $result['results'][0]['command']
+            );
+        }
+    }
+
     public function test_public_contact_remains_available_for_phone_control_when_display_lan_is_blank(): void
     {
         $service = new PhoneRegistrationTargetService();

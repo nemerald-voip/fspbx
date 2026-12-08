@@ -141,7 +141,7 @@ class DynamicRouteDialplanTest extends TestCase
         $this->assertLessThan($fallback, $secondRule);
     }
 
-    public function test_dialplan_service_can_preserve_a_dynamic_route_name(): void
+    public function test_saving_a_dynamic_route_preserves_its_name_and_leaves_the_dialplan_destination_flag_off(): void
     {
         $databasePath = sys_get_temp_dir() . '/fspbx-dynamic-route-name-' . bin2hex(random_bytes(8)) . '.sqlite';
         $originalConnection = config('database.default');
@@ -153,6 +153,32 @@ class DynamicRouteDialplanTest extends TestCase
         ]);
         DB::purge('sqlite');
         DB::reconnect('sqlite');
+
+        Schema::create('dynamic_routes', function (Blueprint $table) {
+            $table->uuid('dynamic_route_uuid')->primary();
+            $table->uuid('domain_uuid');
+            $table->uuid('dialplan_uuid');
+            $table->string('name');
+            $table->string('extension');
+            $table->string('source');
+            $table->string('context');
+            $table->string('default_destination_type');
+            $table->string('default_destination_value')->nullable();
+            $table->string('default_destination_label')->nullable();
+            $table->boolean('enabled');
+            $table->string('description')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('dynamic_route_rules', function (Blueprint $table) {
+            $table->uuid('dynamic_route_rule_uuid')->primary();
+            $table->uuid('dynamic_route_uuid');
+            $table->string('match_value');
+            $table->string('destination_type');
+            $table->string('destination_value')->nullable();
+            $table->string('destination_label')->nullable();
+            $table->integer('rule_order');
+            $table->timestamps();
+        });
 
         Schema::create('v_dialplans', function (Blueprint $table) {
             $table->uuid('dialplan_uuid')->primary();
@@ -191,37 +217,30 @@ class DynamicRouteDialplanTest extends TestCase
         });
 
         try {
-            $service = new class extends DialplanService
-            {
-                public function clearDialplanCache(?string $context): void
-                {
-                    // The name persistence test does not need filesystem cache access.
-                }
-            };
+            session(['domain_uuid' => '1e7080d8-1b52-412b-827d-9b91c7856c22', 'domain_name' => 'account.example.com']);
+            $this->partialMock(DialplanService::class)->shouldReceive('clearDialplanCache');
+            $this->partialMock(PhoneNumberService::class)->shouldReceive('countryCodeForDomain')->andReturn('US');
+            $service = app(DynamicRouteService::class);
+            $route = $service->save([
+                'name' => 'Main DID map',
+                'extension' => '9500',
+                'source' => DynamicRoute::SOURCE_CALLER_DESTINATION,
+                'default_destination_type' => 'hangup',
+                'rules' => [['match_value' => '5304792220', 'destination_type' => 'extensions', 'destination_target' => '1001']],
+            ]);
 
-            $dialplan = $service->save([
-                'editor_mode' => 'builder',
-                'domain_uuid' => null,
-                'dialplan_name' => 'Dynamic Route: Main DID map',
-                'dialplan_number' => '9500',
-                'dialplan_destination' => 'true',
-                'dialplan_context' => 'account.example.com',
-                'dialplan_continue' => 'false',
-                'dialplan_order' => 235,
-                'dialplan_enabled' => 'true',
-                'dialplan_description' => null,
-                'dialplan_details' => [[
-                    'dialplan_detail_tag' => 'condition',
-                    'dialplan_detail_type' => 'destination_number',
-                    'dialplan_detail_data' => '^9500$',
-                    'dialplan_detail_group' => 0,
-                    'dialplan_detail_order' => 10,
-                    'dialplan_detail_enabled' => 'true',
-                ]],
-            ], new Dialplans(['dialplan_uuid' => '28a501e9-3e73-46cc-a8bc-a5cb04f828a2']), preserveName: true);
-
+            $dialplan = Dialplans::findOrFail($route->dialplan_uuid);
             $this->assertSame('Dynamic Route: Main DID map', $dialplan->getRawOriginal('dialplan_name'));
             $this->assertStringStartsWith('<extension name="Dynamic Route: Main DID map"', $dialplan->dialplan_xml);
+            $this->assertSame('false', $dialplan->dialplan_destination);
+
+            request()->merge(['category' => 'dynamic_routes']);
+            $this->assertSame([$route->getKey()], array_column(app(CallRoutingOptionsService::class)->getOptions(), 'value'));
+
+            $dialplan->update(['dialplan_destination' => 'true']);
+            $service->toggle(collect([$route]));
+            $this->assertFalse($dialplan->refresh()->dialplan_enabled);
+            $this->assertSame('false', $dialplan->dialplan_destination);
         } finally {
             DB::purge('sqlite');
             config(['database.default' => $originalConnection]);

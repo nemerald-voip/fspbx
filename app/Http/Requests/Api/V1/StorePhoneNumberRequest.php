@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Rules\RoutingTarget;
+use App\Services\CallRoutingOptionsService;
 use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -40,37 +42,35 @@ class StorePhoneNumberRequest extends FormRequest
             'fax_uuid' => ['nullable', 'uuid', Rule::exists('v_fax', 'fax_uuid')],
             'destination_enabled' => ['sometimes', 'boolean'],
 
-            'routing_options' => ['nullable', 'array'],
+            ...$this->routingOptionRules($domainUuid),
+        ];
+    }
+
+    protected function routingOptionRules(string $domainUuid): array
+    {
+        return [
+            'routing_options' => ['sometimes', 'nullable', 'array'],
+            'routing_options.*' => ['array'],
             'routing_options.*.type' => [
                 'required_with:routing_options',
-                Rule::in(\App\Services\CallRoutingOptionsService::destinationTypes()),
+                Rule::in(CallRoutingOptionsService::destinationTypes()),
             ],
-            'routing_options.*.extension' => [
-                'present',
-                function ($attribute, $value, $fail) {
-                    $type = data_get($this->input(), str_replace('.extension', '.type', $attribute));
+            'routing_options.*.extension' => Rule::forEach(function ($value, $attribute) use ($domainUuid) {
+                $type = $this->input(str_replace('.extension', '.type', $attribute));
+                if (! is_string($type) || ! CallRoutingOptionsService::requiresTarget($type)) {
+                    return ['present'];
+                }
+                if ($type === 'custom_dialplans') {
+                    return [new RoutingTarget('type', byDestination: true, domainUuid: $domainUuid)];
+                }
+                if (in_array(CallRoutingOptionsService::destinationHandler($type), ['bridge', 'recording'], true)) {
+                    return ['required'];
+                }
 
-                    // These types don't require extension digits
-                    if (! \App\Services\CallRoutingOptionsService::requiresTarget((string) $type)) {
-                        return;
-                    }
-
-                    if ($value === null || $value === '') {
-                        $fail('The extension is required for this routing option.');
-                        return;
-                    }
-
-                    if (in_array(\App\Services\CallRoutingOptionsService::destinationHandler((string) $type), ['bridge', 'recording'], true)) {
-                        return;
-                    }
-
-                    if (!preg_match('/^\+?\d+$/', (string) $value)) {
-                        $fail('The extension must contain only digits and may include a single leading +.');
-                    }
-                },
-            ],
+                return ['required', 'regex:/^\+?\d+$/'];
+            }),
             'routing_options.*.bridge_uuid' => [
-                'nullable',
+                'sometimes', 'nullable',
                 'uuid',
                 Rule::exists('v_bridges', 'bridge_uuid')
                     ->where(fn ($query) => $query->where('domain_uuid', $domainUuid)),
@@ -85,26 +85,27 @@ class StorePhoneNumberRequest extends FormRequest
                 $this->input('destination_number'), $this->input('destination_prefix'), (string) $this->route('domain_uuid')
             ));
         }
+        $this->normalizeRoutingOptions();
+    }
 
-
-        // normalize routing_options.extension
-        $routing = $this->input('routing_options', []);
-        if (is_array($routing) && count($routing)) {
-            foreach ($routing as $i => $r) {
-                if (($r['type'] ?? null) === 'bridges') {
-                    continue;
-                }
-
-                if (array_key_exists('extension', $r) && $r['extension'] !== null && $r['extension'] !== '') {
-                    $v = preg_replace('/[^\d+]+/', '', (string) $r['extension']);
-                    // allow one leading +
-                    $hadPlus = str_starts_with($v, '+');
-                    $v = str_replace('+', '', $v);
-                    $routing[$i]['extension'] = $hadPlus ? ('+' . $v) : $v;
-                }
-            }
-            $this->merge(['routing_options' => $routing]);
+    protected function normalizeRoutingOptions(): void
+    {
+        $routing = $this->input('routing_options');
+        if (! is_array($routing)) {
+            return;
         }
+        foreach ($routing as $index => $option) {
+            $value = $option['extension'] ?? null;
+            $type = $option['type'] ?? null;
+            if ((! is_string($value) && ! is_int($value)) || ! is_string($type) || $type === 'custom_dialplans'
+                || in_array(CallRoutingOptionsService::destinationHandler($type), ['bridge', 'recording'], true)) {
+                continue;
+            }
+
+            $digits = preg_replace('/[^\d+]+/', '', (string) $value);
+            $routing[$index]['extension'] = (str_starts_with($digits, '+') ? '+' : '').str_replace('+', '', $digits);
+        }
+        $this->merge(['routing_options' => $routing]);
     }
 
     public function bodyParameters(): array
@@ -165,7 +166,7 @@ class StorePhoneNumberRequest extends FormRequest
                 'example' => 'ring_groups',
             ],
             'routing_options.*.extension' => [
-                'description' => 'Digits target for this routing type (extension or external).',
+                'description' => 'Target for this routing type. For a custom dialplan, use its exact dialplan number, including any star or pound sign.',
                 'example' => '9000',
             ],
             'routing_options.*.bridge_uuid' => [

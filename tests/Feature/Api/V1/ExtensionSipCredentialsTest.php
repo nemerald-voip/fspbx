@@ -300,6 +300,50 @@ class ExtensionSipCredentialsTest extends TestCase
         $this->assertDatabaseHas('v_extensions', ['extension_uuid' => $uuid, 'user_context' => 'local.example.test']);
     }
 
+    public function test_recording_modes_round_trip_through_create_update_show_and_list(): void
+    {
+        $this->createExtensionWriteTables();
+        $this->grant('extension_add');
+        $url = '/api/v1/domains/'.self::DOMAIN.'/extensions';
+        $payload = ['directory_first_name' => 'Reception', 'voicemail_enabled' => false];
+        $this->postJson($url, $payload + ['extension' => '2111'])
+            ->assertCreated()->assertJsonStructure(['user_record'])->assertJsonPath('user_record', null);
+        $this->postJson($url, $payload + ['extension' => '2113', 'user_record' => null])
+            ->assertCreated()->assertJsonStructure(['user_record'])->assertJsonPath('user_record', null);
+
+        $created = $this->postJson($url, $payload + ['extension' => '2112', 'user_record' => 'inbound'])
+            ->assertCreated()->assertJsonPath('user_record', 'inbound');
+        $uuid = $created->json('extension_uuid');
+        $detail = $url.'/'.$uuid;
+        $this->patchJson($detail, ['description' => 'Front desk'])->assertOk()->assertJsonPath('user_record', 'inbound');
+
+        foreach (['outbound', 'all', 'local', null] as $mode) {
+            $this->patchJson($detail, ['user_record' => $mode])->assertOk()->assertJsonPath('user_record', $mode);
+            $this->assertDatabaseHas('v_extensions', ['extension_uuid' => $uuid, 'user_record' => $mode]);
+            $this->getJson($detail)->assertOk()->assertJsonStructure(['user_record'])->assertJsonPath('user_record', $mode);
+            $rows = $this->getJson($url)->assertOk()->json('data');
+            $this->assertSame($mode, collect($rows)->firstWhere('extension_uuid', $uuid)['user_record']);
+        }
+    }
+
+    public function test_recording_rejects_boolean_inputs_and_reads_legacy_boolean_text_as_off(): void
+    {
+        $this->createExtensionWriteTables();
+        $this->grant('extension_add');
+        $url = '/api/v1/domains/'.self::DOMAIN.'/extensions';
+        $detail = $url.'/'.self::EXTENSION;
+        $payload = ['extension' => '2111', 'directory_first_name' => 'Reception', 'voicemail_enabled' => false];
+        foreach ([true, false, 'true', 'false', 'invalid'] as $value) {
+            $this->postJson($url, $payload + ['user_record' => $value])->assertStatus(400)->assertJsonPath('error.param', 'user_record');
+            $this->patchJson($detail, ['user_record' => $value])->assertStatus(400)->assertJsonPath('error.param', 'user_record');
+        }
+        foreach (['true', 'false'] as $legacy) {
+            DB::table('v_extensions')->where('extension_uuid', self::EXTENSION)->update(['user_record' => $legacy]);
+            $this->getJson($detail)->assertOk()->assertJsonStructure(['user_record'])->assertJsonPath('user_record', null);
+            $this->assertDatabaseHas('v_extensions', ['extension_uuid' => self::EXTENSION, 'user_record' => $legacy]);
+        }
+    }
+
     public function test_foreign_and_unsupported_contexts_are_rejected_on_create_and_update(): void
     {
         $this->createExtensionWriteTables();
@@ -381,6 +425,29 @@ class ExtensionSipCredentialsTest extends TestCase
             $this->assertFalse($field->required);
             $this->assertSame('public', $field->example);
             $this->assertStringContainsString('extension_user_context', $field->description);
+        }
+    }
+
+    public function test_scribe_describes_recording_modes_on_extension_requests_and_responses(): void
+    {
+        $url = '/api/v1/domains/'.self::DOMAIN.'/extensions';
+        $detail = $url.'/'.self::EXTENSION;
+        $modes = ['all', 'local', 'inbound', 'outbound'];
+        foreach ([['GET', $url], ['GET', $detail], ['POST', $url], ['PATCH', $detail]] as [$method, $path]) {
+            $route = app('router')->getRoutes()->match(Request::create($path, $method));
+            $endpoint = (new Extractor())->processRoute($route);
+            $field = $endpoint->responseFields[$method === 'GET' && $path === $url ? 'data.user_record' : 'user_record'];
+            $this->assertSame('string', $field->type);
+            $this->assertTrue($field->nullable);
+            $this->assertSame([...$modes, null], $field->enumValues);
+            if ($method !== 'GET') {
+                $input = $endpoint->bodyParameters['user_record'];
+                $this->assertFalse($input->required);
+                $this->assertTrue($input->nullable);
+                $this->assertSame('string', $input->type);
+                $this->assertSame([...$modes, null], $input->enumValues);
+                $this->assertContains($input->example, $modes);
+            }
         }
     }
 

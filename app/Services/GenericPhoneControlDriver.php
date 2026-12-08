@@ -152,7 +152,6 @@ class GenericPhoneControlDriver implements PhoneControlDriver
                 $domain,
                 $profile,
                 $contact,
-                $context,
                 $local['uuid'],
                 (string) $destination
             ),
@@ -181,7 +180,6 @@ class GenericPhoneControlDriver implements PhoneControlDriver
         Domain $domain,
         string $profile,
         string $contact,
-        string $context,
         string $localUuid,
         string $destination
     ): array {
@@ -199,29 +197,7 @@ class GenericPhoneControlDriver implements PhoneControlDriver
             return $hold;
         }
 
-        $callerName = trim(preg_replace('/[\'",{}\[\]]/', '', (string) $extension->effective_caller_id_name))
-            ?: (string) $extension->extension;
-
-        // As in click-to-dial, load the originating user's caller-ID variables
-        // and let XML routing apply the company defaults for missing overrides.
-        $command = sprintf(
-            'originate {domain_uuid=%5$s,domain_name=%6$s,sip_invite_domain=%6$s,'
-                . 'origination_caller_id_number=%7$s,origination_caller_id_name=%7$s,'
-                . 'sip_auto_answer=true,ignore_early_media=true}sofia/%2$s/%3$s'
-                . ' \'set_user:%7$s@%6$s,unset:sip_auto_answer,unset:ignore_early_media,unset:sip_h_Call-Info,'
-                . 'set:effective_caller_id_number=%7$s,set:effective_caller_id_name=%8$s,'
-                . 'set:caller_id_number=%7$s,set:caller_id_name=%8$s,'
-                . 'set:presence_id=%7$s@%6$s,'
-                . 'transfer:%1$s XML %4$s\' inline',
-            $destination,
-            $profile,
-            $contact,
-            $context,
-            $domain->domain_uuid,
-            $domain->domain_name,
-            $extension->extension,
-            $callerName
-        );
+        $command = PbxCallControl::autoAnswerOriginateCommand($extension, $domain, $profile, $contact, $destination);
 
         $result = (string) $eslService->executeCommand($command, false);
         $sent = str_starts_with(trim($result), '+OK');

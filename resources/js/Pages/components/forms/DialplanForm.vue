@@ -51,20 +51,20 @@
                                             <FormTabs view="vertical">
                                                 <FormTab name="settings" :label="$t(&quot;Settings&quot;)" :elements="[
                                                     'dialplan_uuid',
-                                                    'dialplan_uuid_clean',
                                                     'settings_header',
                                                     'dialplan_name',
-                                                    'dialplan_enabled',
                                                     'dialplan_number',
                                                     'domain_uuid',
                                                     'dialplan_context',
-                                                    'hostname',
                                                     'dialplan_order',
+                                                    'hostname',
+                                                    'options_divider',
+                                                    'dialplan_enabled',
                                                     'dialplan_continue',
                                                     'dialplan_destination',
-                                                    'description_container',
                                                     'dialplan_description',
                                                     'settings_button_container',
+                                                    'dialplan_uuid_clean',
                                                     'settings_submit',
                                                 ]" />
                                                 <FormTab name="rules" :label="$t(&quot;Rules&quot;)" :elements="[
@@ -91,34 +91,9 @@
                                                     :content="$t(&quot;Dialplan Settings&quot;)"
                                                     :description="$t(&quot;Configure the extension metadata FreeSWITCH uses to order and match this dialplan.&quot;)" />
 
-                                                <StaticElement name="dialplan_uuid_clean"
-                                                    :conditions="[() => props.options?.item?.dialplan_uuid]">
-                                                    <div class="mb-1">
-                                                        <div class="mb-1 text-sm font-medium text-gray-600">{{ $t("Unique ID") }}
-                                                        </div>
-                                                        <div class="flex items-center group">
-                                                            <span class="select-all text-sm font-normal text-gray-900">
-                                                                {{ props.options?.item?.dialplan_uuid }}
-                                                            </span>
-                                                            <button type="button"
-                                                                @click="handleCopyToClipboard(props.options?.item?.dialplan_uuid)"
-                                                                class="ml-2 rounded-full p-1 text-gray-400 transition-colors hover:bg-blue-50 hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2"
-                                                                :title="$t(&quot;Copy to clipboard&quot;)">
-                                                                <ClipboardDocumentIcon
-                                                                    class="h-4 w-4 cursor-pointer text-gray-500 hover:text-gray-900" />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </StaticElement>
-
                                                 <TextElement name="dialplan_name" :label="$t(&quot;Name&quot;)"
                                                     :placeholder="$t(&quot;example_route&quot;)" :floating="false"
                                                     :columns="{ sm: { container: 6 } }" />
-
-                                                <ToggleElement name="dialplan_enabled" :text="$t(&quot;Dialplan Enabled&quot;)"
-                                                    true-value="true" false-value="false"
-                                                    :labels="{ on: $t(&quot;On&quot;), off: $t(&quot;Off&quot;) }"
-                                                    :columns="{ sm: { container: 6 } }" label="&nbsp;" />
 
                                                 <TextElement name="dialplan_number" :label="$t(&quot;Number&quot;)"
                                                     :placeholder="$t(&quot;Extension or pattern label&quot;)" :floating="false"
@@ -136,29 +111,57 @@
                                                     :placeholder="$t(&quot;Select or enter context&quot;)" :floating="false"
                                                     :columns="{ sm: { container: 6 } }" />
 
-                                                <TextElement name="hostname" :label="$t(&quot;Hostname&quot;)" :floating="false"
+                                                <TextElement name="dialplan_order" input-type="number" :label="$t(&quot;Order&quot;)"
+                                                    :info="$t('Lower numbers are checked first.')"
+                                                    :floating="false" :columns="{ sm: { container: 6 } }" />
+
+                                                <TextElement name="hostname" :label="$t(&quot;Hostname&quot;)"
+                                                    :placeholder="$t('All servers')" :floating="false"
                                                     :columns="{ sm: { container: 6 } }" />
 
-                                                <TextElement name="dialplan_order" input-type="number" :label="$t(&quot;Order&quot;)"
-                                                    :floating="false" :columns="{ sm: { container: 4 } }" />
+                                                <StaticElement name="options_divider">
+                                                    <div class="border-t border-gray-200"></div>
+                                                </StaticElement>
 
-                                                <SelectElement name="dialplan_continue" :items="booleanOptions"
-                                                    :native="false" :label="$t(&quot;Continue&quot;)" :floating="false" :strict="true"
-                                                    :columns="{ sm: { container: 4 } }" />
+                                                <ToggleElement name="dialplan_enabled" :text="$t(&quot;Dialplan Enabled&quot;)"
+                                                    true-value="true" false-value="false"
+                                                    :labels="{ on: $t(&quot;On&quot;), off: $t(&quot;Off&quot;) }" />
 
-                                                <SelectElement name="dialplan_destination" :items="booleanOptions"
-                                                    :native="false" :label="$t(&quot;Destination&quot;)" :floating="false" :strict="true"
-                                                    :columns="{ sm: { container: 4 } }" />
+                                                <ToggleElement name="dialplan_continue" :text="$t(&quot;Continue&quot;)"
+                                                    true-value="true" false-value="false"
+                                                    :labels="{ on: $t(&quot;On&quot;), off: $t(&quot;Off&quot;) }"
+                                                    :description="$t('After this dialplan matches, keep checking the ones that follow.')" />
 
-                                                <GroupElement name="description_container" />
+                                                <ToggleElement name="dialplan_destination" :text="$t(&quot;Destination&quot;)"
+                                                    true-value="true" false-value="false"
+                                                    :labels="{ on: $t(&quot;On&quot;), off: $t(&quot;Off&quot;) }"
+                                                    :description="$t('Show this dialplan in routing menus so other routes can send calls to it. The dialplan must be enabled and have a number.')" />
 
                                                 <TextareaElement name="dialplan_description" :label="$t(&quot;Description&quot;)"
-                                                    :rows="2" />
+                                                    :floating="false" :rows="2" />
 
                                                 <GroupElement name="settings_button_container" />
 
+                                                <StaticElement name="dialplan_uuid_clean"
+                                                    :conditions="[() => props.options?.item?.dialplan_uuid]"
+                                                    :columns="{ sm: { container: 8 } }">
+                                                    <div class="flex items-center gap-2 text-xs text-gray-500 sm:min-h-[2.375rem]">
+                                                        <span>{{ $t("Unique ID") }}</span>
+                                                        <span class="select-all text-gray-700">
+                                                            {{ props.options?.item?.dialplan_uuid }}
+                                                        </span>
+                                                        <button type="button"
+                                                            @click="handleCopyToClipboard(props.options?.item?.dialplan_uuid)"
+                                                            class="rounded-full p-1 text-gray-400 transition-colors hover:bg-blue-50 hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2"
+                                                            :title="$t(&quot;Copy to clipboard&quot;)">
+                                                            <ClipboardDocumentIcon class="h-4 w-4" />
+                                                        </button>
+                                                    </div>
+                                                </StaticElement>
+
                                                 <ButtonElement name="settings_submit" :button-label="$t(&quot;Save&quot;)"
                                                     :submits="true" align="right"
+                                                    :columns="props.options?.item?.dialplan_uuid ? { sm: { container: 4 } } : { container: 12 }"
                                                     @click="prepareSubmit('builder', 'settings')" />
 
                                                 <StaticElement name="rules_header" tag="h4" :content="$t(&quot;Rules&quot;)"
@@ -470,11 +473,6 @@ const domainOptions = computed(() => props.options?.domain_options ?? []);
 const contextOptions = computed(() => props.options?.context_options ?? []);
 const conditionOptions = computed(() => props.options?.condition_options ?? []);
 const applicationOptions = computed(() => props.options?.application_options ?? []);
-
-const booleanOptions = computed(() => [
-    { value: "true", label: trans("True") },
-    { value: "false", label: trans("False") },
-]);
 
 const conditionTagOptions = computed(() => [
     { value: "condition", label: trans("Condition") },

@@ -58,8 +58,8 @@ class ExtensionData extends Data
         /** Do not disturb enabled */
         public ?bool $do_not_disturb,
 
-        /** User record enabled */
-        public ?bool $user_record,
+        /** Extension recording mode (all, local, inbound, outbound) or null when off. */
+        public ?string $user_record,
 
         /** Extension suspended (admin state) */
         public ?bool $suspended,

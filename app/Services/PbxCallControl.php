@@ -15,6 +15,41 @@ use Illuminate\Support\Collection;
  */
 class PbxCallControl
 {
+    public static function autoAnswerOriginateCommand(
+        Extensions $extension,
+        Domain $domain,
+        string $profile,
+        string $contact,
+        string $destination
+    ): string {
+        $context = (string) ($extension->user_context ?: $domain->domain_name);
+        $callerName = trim(preg_replace('/[\'",{}\[\]]/', '', (string) $extension->effective_caller_id_name))
+            ?: (string) $extension->extension;
+
+        // Load the caller's directory settings and clear auto-answer before dialing the destination.
+        // Set display names inline because quoted spaces inside {} do not survive ESL parsing.
+        return sprintf(
+            'originate {domain_uuid=%5$s,domain_name=%6$s,sip_invite_domain=%6$s,'
+                . 'origination_caller_id_number=%7$s,origination_caller_id_name=%7$s,'
+                . 'sip_auto_answer=true,ignore_early_media=true}sofia/%2$s/%3$s'
+                . ' \'set_user:%7$s@%6$s,unset:sip_auto_answer,unset:ignore_early_media,unset:sip_h_Call-Info,'
+                . 'set:effective_caller_id_number=%7$s,set:effective_caller_id_name=%8$s,'
+                . 'set:caller_id_number=%7$s,set:caller_id_name=%8$s,'
+                . 'set:presence_id=%7$s@%6$s,'
+                . 'set:fspbx_phone_control_user_record=%9$s,'
+                . 'transfer:%1$s XML %4$s\' inline',
+            $destination,
+            $profile,
+            $contact,
+            $context,
+            $domain->domain_uuid,
+            $domain->domain_name,
+            $extension->extension,
+            $callerName,
+            $extension->recordingMode() ?? 'off'
+        );
+    }
+
     public function channelsForExtension(FreeswitchEslService $eslService, Extensions $extension, Domain $domain): Collection
     {
         return $eslService->channelsForPresenceId($extension->extension . '@' . $domain->domain_name);
@@ -56,6 +91,16 @@ class PbxCallControl
             return ['sent' => false, 'reason' => 'Could not resolve the far leg to transfer.'];
         }
 
+        if ($this->recordingFollowsTransfer($eslService, $localUuid)) {
+            // -bleg moves the open file. Carry its follow flag for any later transfer.
+            $follow = $this->runCommand($eslService, "uuid_setvar {$farUuid} recording_follow_transfer true");
+            if (! $follow['sent']) {
+                return $follow;
+            }
+
+            return $this->runCommand($eslService, "uuid_transfer {$localUuid} -bleg {$destination} XML {$context}");
+        }
+
         return $this->runCommand($eslService, "uuid_transfer {$farUuid} {$destination} XML {$context}");
     }
 
@@ -76,6 +121,23 @@ class PbxCallControl
 
         if ($farHeld === null || $farActive === null) {
             return ['sent' => false, 'reason' => 'Could not resolve the far legs of both calls to bridge.'];
+        }
+
+        // uuid_bridge releases both local legs. Keep a recorder on a surviving leg,
+        // or move one there using FreeSWITCH's native transfer of the open file.
+        // Prefer the original call's archive when both local calls were recorded.
+        foreach ([[$held['uuid'], $farActive], [$active['uuid'], $farHeld]] as [$localUuid, $destinationUuid]) {
+            if (! $this->recordingFollowsTransfer($eslService, $localUuid)) {
+                continue;
+            }
+            if ($this->hasSessionRecording($eslService, $farHeld) || $this->hasSessionRecording($eslService, $farActive)) {
+                break;
+            }
+
+            return $this->runCommand(
+                $eslService,
+                "uuid_transfer {$localUuid} -bleg 'set:recording_follow_transfer=true,intercept:{$destinationUuid}' inline"
+            );
         }
 
         return $this->runCommand($eslService, "uuid_bridge {$farHeld} {$farActive}");
@@ -172,6 +234,20 @@ class PbxCallControl
         $farUuid = trim((string) $eslService->executeCommand("uuid_getvar {$uuid} bridge_uuid", false));
 
         return ($farUuid === '' || $farUuid === '_undef_' || str_starts_with($farUuid, '-ERR')) ? null : $farUuid;
+    }
+
+    private function hasSessionRecording(FreeswitchEslService $eslService, string $uuid): bool
+    {
+        $bugs = $eslService->executeCommand("uuid_buglist {$uuid}", false);
+
+        return $bugs instanceof \SimpleXMLElement && (bool) $bugs->xpath('//media-bug[function="session_record"]');
+    }
+
+    private function recordingFollowsTransfer(FreeswitchEslService $eslService, string $uuid): bool
+    {
+        $follow = $eslService->executeCommand("uuid_getvar {$uuid} recording_follow_transfer", false);
+
+        return filter_var($follow, FILTER_VALIDATE_BOOLEAN) && $this->hasSessionRecording($eslService, $uuid);
     }
 
     private function runCommand(FreeswitchEslService $eslService, string $command): array

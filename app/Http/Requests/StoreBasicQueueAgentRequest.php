@@ -35,7 +35,7 @@ class StoreBasicQueueAgentRequest extends FormRequest
             'agent_wrap_up_time' => ['nullable', 'integer', 'min:0'],
             'agent_reject_delay_time' => ['nullable', 'integer', 'min:0'],
             'agent_busy_delay_time' => ['nullable', 'integer', 'min:1'],
-            'agent_record' => ['required', 'in:true,false'],
+            'agent_record' => ['sometimes', 'required', 'in:true,false'],
         ];
     }
 
@@ -50,7 +50,6 @@ class StoreBasicQueueAgentRequest extends FormRequest
             'agent_wrap_up_time' => $this->input('agent_wrap_up_time', 10),
             'agent_reject_delay_time' => $this->input('agent_reject_delay_time', 90),
             'agent_busy_delay_time' => $this->input('agent_busy_delay_time', 90),
-            'agent_record' => $this->input('agent_record', 'true'),
         ]);
     }
 

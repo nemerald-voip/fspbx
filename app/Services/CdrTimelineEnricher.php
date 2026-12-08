@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Dialplans;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use libphonenumber\NumberParseException;
@@ -40,7 +41,7 @@ class CdrTimelineEnricher
             ->orderByRaw('CASE WHEN domain_uuid IS NULL THEN 1 ELSE 0 END')
             ->orderBy('dialplan_order')->orderBy('dialplan_uuid')
             ->get(['dialplan_uuid', 'domain_uuid', 'dialplan_context', 'dialplan_number', 'dialplan_xml',
-                'dialplan_name', 'dialplan_description']) : collect();
+                'dialplan_name', 'dialplan_description', 'dialplan_destination', 'app_uuid']) : collect();
         $byContext = [];
         foreach ($dialplans as $dialplan) {
             $dialplan->application = self::detectApplication($dialplan->dialplan_xml ?? '');
@@ -124,7 +125,12 @@ class CdrTimelineEnricher
             }
             $row['dialplan_app_type'] = $type;
             if ($type !== 'call_intercept') {
-                $row['dialplan_app'] = $this->label($type);
+                // A number alias or multiple matching dialplans cannot identify a custom destination.
+                $custom = $type === 'misc_destination' && $number !== '' && $dialplan?->domain_uuid === $domainUuid
+                    && $dialplan->dialplan_number === $number && $dialplan->dialplan_destination === 'true'
+                    && $dialplan->app_uuid !== Dialplans::TIME_CONDITION_APP_UUID
+                    && count($byContext[$row['context'] ?? ''][$number] ?? []) === 1;
+                $row['dialplan_app'] = $custom ? __('Custom Dialplan') : $this->label($type);
             }
             $row['dialplan_name'] = $name;
             $row['dialplan_description'] ??= null;

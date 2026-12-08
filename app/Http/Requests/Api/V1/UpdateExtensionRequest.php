@@ -2,12 +2,18 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Models\Extensions;
 use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Http\FormRequest;
 use App\Rules\UniqueExtension;
 use Illuminate\Validation\Rule;
+use Knuckles\Scribe\Attributes\BodyParam;
 use libphonenumber\PhoneNumberFormat;
 
+#[BodyParam(
+    'user_record', 'string', 'Calls to record for this extension. Send `null` to turn extension recording off. Omit this field to keep the current setting.',
+    required: false, example: 'outbound', enum: [...Extensions::RECORDING_MODES, null], nullable: true,
+)]
 class UpdateExtensionRequest extends FormRequest
 {
     public function authorize(): bool
@@ -41,7 +47,7 @@ class UpdateExtensionRequest extends FormRequest
             'directory_visible'       => ['sometimes', 'boolean'],
             'directory_exten_visible' => ['sometimes', 'boolean'],
 
-            'user_record' => ['sometimes', 'nullable', 'boolean'],
+            'user_record' => ['sometimes', 'nullable', 'string', Rule::in(Extensions::RECORDING_MODES)],
 
             'call_screen_enabled' => ['sometimes', 'boolean'],
 
@@ -162,11 +168,7 @@ class UpdateExtensionRequest extends FormRequest
                 'example' => 'true',
             ],
 
-            // --- Recording / screening ---
-            'user_record' => [
-                'description' => 'Whether call recording is enabled. If omitted, value is unchanged.',
-                'example' => 'true',
-            ],
+            // --- Call screening ---
             'call_screen_enabled' => [
                 'description' => 'Whether call screening is enabled. If omitted, value is unchanged.',
                 'example' => 'false',

@@ -71,7 +71,7 @@ class CdrTimelineOptimizationTest extends TestCase
         $app->instance('session', new Store('testing', new ArraySessionHandler(120)));
         Schema::create('v_dialplans', function (Blueprint $table) {
             foreach (['dialplan_uuid', 'domain_uuid', 'dialplan_context', 'dialplan_number', 'dialplan_name',
-                'dialplan_xml', 'dialplan_description', 'dialplan_enabled', 'dialplan_order'] as $key) {
+                'dialplan_xml', 'dialplan_description', 'dialplan_enabled', 'dialplan_order', 'dialplan_destination', 'app_uuid'] as $key) {
                 $table->string($key)->nullable();
             }
         });
@@ -149,6 +149,32 @@ class CdrTimelineOptimizationTest extends TestCase
         $step = (new CdrDataService())->buildCallFlowSummary($this->cdr([$this->profile('100')]))->first();
         $this->assertSame('extension', $step['dialplan_app_type']);
         $this->assertSame('David Duck', $step['dialplan_name']);
+    }
+
+    public function test_only_identifiable_account_destinations_receive_the_custom_dialplan_label(): void
+    {
+        $marked = ['dialplan_destination' => 'true'];
+        $this->dialplan('8899', '', self::DOMAIN, 'Custom_Dialplan_Test', $marked);
+        $this->dialplan('8900', '', overrides: ['dialplan_destination' => 'false']);
+        $this->dialplan('8901', '', self::OTHER_DOMAIN, overrides: $marked);
+        $this->dialplan('8902', '', null, overrides: $marked);
+        $this->dialplan('8903', '', overrides: $marked + ['dialplan_enabled' => 'false']);
+        $this->dialplan('8904', '', overrides: $marked + ['dialplan_context' => 'public']);
+        $this->dialplan('8905', '', overrides: $marked);
+        $this->dialplan('8905', '');
+        $this->dialplan('+12125550100', '', overrides: $marked);
+        $this->dialplan('9150', 'ivr_menu_uuid='.self::ATTEMPT, overrides: $marked);
+
+        $numbers = ['8899', '8900', '8901', '8902', '8903', '8904', '8905', '8906', '12125550100', '9150'];
+        $profiles = array_map(fn ($index, $number) => $this->profile($number, 1000 + $index), array_keys($numbers), $numbers);
+        $steps = (new CdrDataService())->buildCallFlowSummary($this->cdr($profiles))->keyBy('destination_number');
+
+        $this->assertSame('Custom Dialplan', $steps['8899']['dialplan_app']);
+        $this->assertSame('Custom_Dialplan_Test', $steps['8899']['dialplan_name']);
+        $this->assertSame('Auto Receptionist', $steps['9150']['dialplan_app']);
+        foreach (['8900', '8901', '8902', '8903', '8904', '8905', '8906', '12125550100'] as $number) {
+            $this->assertSame('Misc. Destination', $steps[$number]['dialplan_app'], $number);
+        }
     }
 
     public function test_dialplan_and_extension_names_cannot_come_from_another_account(): void
@@ -511,9 +537,9 @@ class CdrTimelineOptimizationTest extends TestCase
         return ['@attributes' => ['app_name' => 'set', 'app_data' => $data]];
     }
 
-    private function dialplan(string $number, string $xml, ?string $domain = self::DOMAIN, string $name = 'Test'): void
+    private function dialplan(string $number, string $xml, ?string $domain = self::DOMAIN, string $name = 'Test', array $overrides = []): void
     {
-        DB::table('v_dialplans')->insert([
+        DB::table('v_dialplans')->insert($overrides + [
             'dialplan_uuid' => \Illuminate\Support\Str::uuid()->toString(), 'domain_uuid' => $domain,
             'dialplan_context' => 'audit.example', 'dialplan_number' => $number, 'dialplan_name' => $name,
             'dialplan_enabled' => 'true', 'dialplan_order' => '100', 'dialplan_xml' => $xml,

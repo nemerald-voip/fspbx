@@ -244,7 +244,8 @@ require "resources.functions.format_ringback"
 						confirm = "group_confirm_file=ivr/ivr-accept_reject_voicemail.wav,group_confirm_key=1,group_confirm_read_timeout=2000,leg_timeout="..agent_call_timeout;
 						local record = "";
 						if (agent_record == "true") then
-							record = string.format(",execute_on_pre_bridge='record_session %s/%s/archive/${strftime(%%Y)}/${strftime(%%b)}/${strftime(%%d)}/${uuid}.${record_ext}'", recordings_dir, domain_name)
+							local file = recordings_dir .. "/" .. domain_name .. "/archive/${strftime(%Y)}/${strftime(%b)}/${strftime(%d)}/${uuid}.${record_ext}"
+							record = ",fspbx_agent_record_file='" .. file .. "',execute_on_pre_bridge_fspbx_agent_recording='lua extension_recording.lua agent'"
 						end
 						if (string.find(agent_contact, '}') == nil) then
 							--not found

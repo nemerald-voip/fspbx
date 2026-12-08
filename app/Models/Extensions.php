@@ -15,6 +15,8 @@ class Extensions extends Model
 {
     use HasFactory, \App\Models\Traits\GeneratesUniqueExtensions, \App\Models\Traits\TraitUuid, LogsActivity;
 
+    public const RECORDING_MODES = ['all', 'local', 'inbound', 'outbound'];
+
     protected $table = "v_extensions";
 
     public $timestamps = false;
@@ -114,6 +116,12 @@ class Extensions extends Model
         'force_ping' => 'false',
         'user_record' => null,
     ];
+
+    public function recordingMode(): ?string
+    {
+        // Older API writes stored boolean text, which selects no extension recording mode.
+        return in_array($this->user_record, self::RECORDING_MODES, true) ? $this->user_record : null;
+    }
 
     // Accessor for name_formatted
     public function getNameFormattedAttribute()

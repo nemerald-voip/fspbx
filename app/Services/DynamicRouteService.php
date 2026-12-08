@@ -188,7 +188,6 @@ class DynamicRouteService
             'domain_uuid' => $dynamicRoute->domain_uuid,
             'dialplan_name' => 'Dynamic Route: ' . $dynamicRoute->name,
             'dialplan_number' => $dynamicRoute->extension,
-            'dialplan_destination' => 'true',
             'dialplan_context' => $dynamicRoute->context,
             'dialplan_continue' => 'false',
             'dialplan_order' => 235,

@@ -531,9 +531,7 @@ if (!function_exists('getDestinationByCategory')) {
                 break;
             case 'dialplans':
                 $rows = Dialplans::where('domain_uuid', Session::get('domain_uuid'))
-                    ->where('dialplan_enabled', 'true')
-                    ->where('dialplan_destination', 'true')
-                    ->where('dialplan_number', '<>', '')
+                    ->routingDestination()
                     ->orderBy('dialplan_name')
                     ->get();
                 break;

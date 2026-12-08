@@ -71,6 +71,7 @@ use App\Console\Commands\Updates\Update222;
 use App\Console\Commands\Updates\Update225;
 use App\Console\Commands\Updates\Update232;
 use App\Console\Commands\Updates\Update233;
+use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0924;
@@ -238,6 +239,7 @@ class UpdateApp extends Command
             '2.2.5' => Update225::class,
             '2.3.2' => Update232::class,
             '2.3.3' => Update233::class,
+            '2.3.4' => Update234::class,
             // Add more versions as needed
         ];
 
@@ -247,7 +249,7 @@ class UpdateApp extends Command
             : [];
 
         foreach ($updateSteps as $version => $updateClass) {
-            if (version_compare($currentVersion, $version, '<')) {
+            if (version_compare($currentVersion, $version, '<') && version_compare($version, $downloadedVersion, '<=')) {
                 $this->info("Applying update steps for version $version...");
                 // Create instance of the class and call the apply() method
                 $updateInstance = app($updateClass);

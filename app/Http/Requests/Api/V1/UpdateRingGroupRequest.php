@@ -3,10 +3,9 @@
 namespace App\Http\Requests\Api\V1;
 
 use App\Rules\UniqueExtension;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class UpdateRingGroupRequest extends FormRequest
+class UpdateRingGroupRequest extends StoreRingGroupRequest
 {
     public function authorize(): bool
     {
@@ -33,67 +32,11 @@ class UpdateRingGroupRequest extends FormRequest
                 Rule::in(['enterprise', 'simultaneous', 'sequence', 'random', 'rollover']),
             ],
 
-            'timeout_action' => [
-                'sometimes',
-                Rule::in(\App\Services\CallRoutingOptionsService::destinationTypes()),
-            ],
-            'timeout_target' => [
-                'sometimes',
-                function ($attribute, $value, $fail) {
-                    $action = $this->input('timeout_action');
-
-                    // if an action *needs* a target (i.e. it is NOT one of these),
-                    // then timeout_target cannot be empty
-                    if (
-                        $action
-                        && ! in_array($action, [
-                            'company_directory',
-                            'check_voicemail',
-                            'hangup',
-                        ], true)
-                        && empty($value)
-                    ) {
-                        $fail('A target must be provided when action is selected.');
-                    }
-                },
-            ],
+            ...$this->routingRules(),
 
             'ring_group_cid_name_prefix' => ['nullable', 'string', 'max:20'],
             'ring_group_cid_number_prefix' => ['nullable', 'string', 'max:20'],
             'ring_group_description' => ['nullable', 'string', 'max:150'],
-
-            'ring_group_forward_enabled' => ['sometimes', 'boolean'],
-
-            'forward_action' => [
-                'required_if:ring_group_forward_enabled,true',
-                Rule::in(\App\Services\CallRoutingOptionsService::forwardingDestinationTypes()),
-            ],
-
-            'forward_target' => [
-                'sometimes',
-                'present',
-                function ($attribute, $value, $fail) {
-                    $enabled = $this->boolean('ring_group_forward_enabled');
-                    $action = $this->input('forward_action');
-
-                    if ($enabled && $action && $action !== 'external' && empty($value)) {
-                        $fail('The forward target is required');
-                    }
-                },
-            ],
-
-            'forward_external_target' => [
-                'sometimes',
-                'present',
-                function ($attribute, $value, $fail) {
-                    $enabled = $this->boolean('ring_group_forward_enabled');
-                    $action = $this->input('forward_action');
-
-                    if ($enabled && $action === 'external' && empty($value)) {
-                        $fail('The forward target is required');
-                    }
-                },
-            ],
 
             'ring_group_caller_id_name' => ['nullable', 'string', 'max:20'],
             'ring_group_caller_id_number' => ['nullable', 'string'],

@@ -14,7 +14,7 @@ class RoutingTarget implements DataAwareRule, ImplicitRule
     private array $data = [];
     private string $error = '';
 
-    public function __construct(private string $actionField = 'action', private bool $byDestination = false) {}
+    public function __construct(private string $actionField = 'action', private bool $byDestination = false, private ?string $domainUuid = null) {}
 
     public function setData($data): static
     {
@@ -27,7 +27,7 @@ class RoutingTarget implements DataAwareRule, ImplicitRule
     {
         $prefix = str_contains($attribute, '.') ? Str::beforeLast($attribute, '.').'.' : '';
         $action = Arr::get($this->data, $prefix.$this->actionField);
-        $service = new CallRoutingOptionsService;
+        $service = new CallRoutingOptionsService($this->domainUuid);
         // The action field's rules report missing or unsupported types.
         if (! is_string($action) || ! in_array($action, array_column($service->routingTypes, 'value'), true)) {
             return true;

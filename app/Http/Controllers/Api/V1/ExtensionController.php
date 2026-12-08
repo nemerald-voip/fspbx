@@ -18,6 +18,7 @@ use App\Services\Auth\PermissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Knuckles\Scribe\Attributes\ResponseField;
 use App\Http\Controllers\Controller;
 use Spatie\QueryBuilder\QueryBuilder;
 use App\Data\Api\V1\DeletedResponseData;
@@ -31,6 +32,7 @@ class ExtensionController extends Controller
      * List extensions
      *
      * Returns extensions for the specified domain the caller is allowed to access.
+     * Each extension's `user_record` is its recording mode (`all`, `local`, `inbound`, or `outbound`), or `null` when off.
      *
      * Access rules:
      * - Caller must have access to the target domain (domain scope).
@@ -79,7 +81,7 @@ class ExtensionController extends Controller
      *       "directory_exten_visible": true,
      *       "email": "frontdesk@example.com",
      *       "do_not_disturb": false,
-     *       "user_record": true,
+     *       "user_record": "inbound",
      *       "suspended": false,
      *       "description": "Main reception phone",
      *       "forward_all_enabled": false,
@@ -127,6 +129,7 @@ class ExtensionController extends Controller
      * }
      */
 
+    #[ResponseField('data.user_record', 'string', enum: [...Extensions::RECORDING_MODES, null], nullable: true)]
     public function index(Request $request, string $domain_uuid)
     {
         $user = $request->user();
@@ -243,7 +246,7 @@ class ExtensionController extends Controller
                 email: $e->email,
 
                 do_not_disturb: $toBool($e->do_not_disturb),
-                user_record: $toBool($e->user_record),
+                user_record: $e->recordingMode(),
 
                 suspended: $e->suspended !== null ? (bool) $e->suspended : null,
 
@@ -274,6 +277,7 @@ class ExtensionController extends Controller
      * Retrieve an extension
      *
      * Returns a single extension for the specified domain the caller is allowed to access.
+     * The `user_record` field contains its recording mode (`all`, `local`, `inbound`, or `outbound`), or `null` when off.
      *
      * Access rules:
      * - Caller must have access to the target domain (domain scope).
@@ -307,7 +311,7 @@ class ExtensionController extends Controller
      *   "directory_exten_visible": true,
      *   "email": "frontdesk@example.com",
      *   "do_not_disturb": false,
-     *   "user_record": true,
+     *   "user_record": "inbound",
      *   "suspended": false,
      *   "description": "Main reception phone",
      *   "forward_all_enabled": false,
@@ -373,6 +377,7 @@ class ExtensionController extends Controller
      */
 
 
+    #[ResponseField('user_record', 'string', enum: [...Extensions::RECORDING_MODES, null], nullable: true)]
     public function show(Request $request, string $domain_uuid, string $extension_uuid)
     {
         $user = $request->user();
@@ -495,7 +500,7 @@ class ExtensionController extends Controller
             email: $e->email,
 
             do_not_disturb: $toBool($e->do_not_disturb),
-            user_record: $toBool($e->user_record),
+            user_record: $e->recordingMode(),
 
             suspended: $e->suspended !== null ? (bool) $e->suspended : null,
 
@@ -681,7 +686,7 @@ class ExtensionController extends Controller
      *   "directory_exten_visible": true,
      *   "email": null,
      *   "do_not_disturb": null,
-     *   "user_record": null,
+     *   "user_record": "inbound",
      *   "suspended": null,
      *   "description": "Main reception phone",
      *   "forward_all_enabled": null,
@@ -721,6 +726,7 @@ class ExtensionController extends Controller
      * @response 403 scenario="Missing context permission" {"error":{"type":"invalid_request_error","message":"Setting user_context requires the extension_user_context permission.","code":"forbidden_permission","param":"user_context"}}
      */
 
+    #[ResponseField('user_record', 'string', enum: [...Extensions::RECORDING_MODES, null], nullable: true)]
     public function store(StoreExtensionRequest $request, string $domain_uuid)
     {
         $user = $request->user();
@@ -814,7 +820,6 @@ class ExtensionController extends Controller
             'do_not_disturb'          => $boolText($validated['do_not_disturb'] ?? null, false),
             'directory_visible'       => $boolText($validated['directory_visible'] ?? null, true),
             'directory_exten_visible' => $boolText($validated['directory_exten_visible'] ?? null, true),
-            'user_record'             => $boolText($validated['user_record'] ?? null, false),
             'call_screen_enabled'     => $boolText($validated['call_screen_enabled'] ?? null, false),
             'suspended'               => ($validated['suspended'] ?? null), // this is boolean column in your list; keep as bool
         ];
@@ -936,7 +941,7 @@ class ExtensionController extends Controller
                 email: $extension->email ?? null,
 
                 do_not_disturb: filter_var($extension->do_not_disturb, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
-                user_record: filter_var($extension->user_record, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
+                user_record: $extension->recordingMode(),
 
                 suspended: $extension->suspended !== null ? (bool) $extension->suspended : null,
 
@@ -996,7 +1001,7 @@ class ExtensionController extends Controller
      *   "directory_exten_visible": true,
      *   "email": null,
      *   "do_not_disturb": false,
-     *   "user_record": true,
+     *   "user_record": "outbound",
      *   "suspended": false,
      *   "description": "Main reception phone",
      *   "forward_all_enabled": null,
@@ -1036,6 +1041,7 @@ class ExtensionController extends Controller
      * @response 403 scenario="Missing context permission" {"error":{"type":"invalid_request_error","message":"Setting user_context requires the extension_user_context permission.","code":"forbidden_permission","param":"user_context"}}
      */
 
+    #[ResponseField('user_record', 'string', enum: [...Extensions::RECORDING_MODES, null], nullable: true)]
     public function update(UpdateExtensionRequest $request, string $domain_uuid, string $extension_uuid)
     {
         $user = $request->user();
@@ -1151,6 +1157,7 @@ class ExtensionController extends Controller
                 'toll_allow',
                 'call_group',
                 'hold_music',
+                'user_record',
                 'cidr',
                 'sip_force_contact',
                 'mwi_account',
@@ -1187,7 +1194,6 @@ class ExtensionController extends Controller
                 'do_not_disturb',
                 'directory_visible',
                 'directory_exten_visible',
-                'user_record',
                 'call_screen_enabled',
                 'sip_bypass_media',
                 'force_ping',
@@ -1461,7 +1467,7 @@ class ExtensionController extends Controller
                 email: $fresh->email ?? null,
 
                 do_not_disturb: filter_var($fresh->do_not_disturb, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
-                user_record: filter_var($fresh->user_record, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
+                user_record: $fresh->recordingMode(),
 
                 suspended: (bool) ($fresh->advSettings->suspended ?? false),
 

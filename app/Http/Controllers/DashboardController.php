@@ -148,7 +148,7 @@ class DashboardController extends Controller
         if (userCheckPermission("time_condition_view")) {
             //Time Condition Count
             $counts['schedules'] = Dialplans::where('domain_uuid', $domain_uuid)
-                ->where('app_uuid', '4b821450-926b-175a-af93-a03c441818b1')
+                ->where('app_uuid', Dialplans::TIME_CONDITION_APP_UUID)
                 ->count();
         }
 

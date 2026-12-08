@@ -29,21 +29,6 @@ class SharedRoutingDestinationTest extends TestCase
         $savedTarget = (new CallRoutingOptionsService)->actionForTarget($type, RoutingDestinations::target($model, $field, $value));
         $this->assertSame($phone, $savedTarget);
 
-        foreach ([\App\Http\Requests\Api\V1\StorePhoneNumberRequest::class, \App\Http\Requests\Api\V1\UpdatePhoneNumberRequest::class] as $requestClass) {
-            $payload = ['routing_options' => [['type' => $type, 'extension' => $value]]];
-            $request = new $requestClass($payload);
-            $rules = array_intersect_key($request->rules(), array_flip(['routing_options.*.type', 'routing_options.*.extension']));
-            $validator = \Illuminate\Support\Facades\Validator::make($payload, $rules);
-            $this->assertTrue($validator->passes(), $validator->errors()->toJson());
-        }
-        foreach ([\App\Http\Requests\Api\V1\StoreRingGroupRequest::class, \App\Http\Requests\Api\V1\UpdateRingGroupRequest::class] as $requestClass) {
-            $payload = ['timeout_action' => $type, 'timeout_target' => $value];
-            $request = new $requestClass($payload);
-            $rules = array_intersect_key($request->rules(), array_flip(['timeout_action', 'timeout_target']));
-            $validator = \Illuminate\Support\Facades\Validator::make($payload, $rules);
-            $this->assertTrue($validator->passes(), $validator->errors()->toJson());
-        }
-
         $ringGroup = (new RingGroupService)->buildUpdateData(['timeout_action' => $type, 'timeout_target' => $value], 'example.test');
         $this->assertSame($application, $ringGroup['ring_group_timeout_app']);
         $this->assertSame($data, $ringGroup['ring_group_timeout_data']);

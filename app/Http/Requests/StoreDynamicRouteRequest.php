@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\DynamicRoute;
 use App\Rules\UniqueExtension;
+use App\Services\CallRoutingOptionsService;
 use App\Services\DynamicRouteService;
 use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -97,7 +98,7 @@ class StoreDynamicRouteRequest extends FormRequest
 
     private function validateDestination(Validator $validator, string $type, mixed $target, string $key): void
     {
-        if (! \App\Services\CallRoutingOptionsService::requiresTarget($type)) {
+        if (! CallRoutingOptionsService::requiresTarget($type)) {
             return;
         }
 
@@ -107,6 +108,9 @@ class StoreDynamicRouteRequest extends FormRequest
 
         if (! filled($target)) {
             $validator->errors()->add($key, __('Choose a destination.'));
+        } elseif ($type === 'custom_dialplans' && ((! is_int($target) && ! is_string($target))
+            || ! (new CallRoutingOptionsService)->findTarget($type, (string) $target, byDestination: true))) {
+            $validator->errors()->add($key, __('Select a valid routing target in this account.'));
         }
     }
 }

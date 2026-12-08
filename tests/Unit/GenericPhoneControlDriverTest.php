@@ -139,6 +139,22 @@ class GenericPhoneControlDriverTest extends TestCase
         $this->assertSame('No active call was found for this extension.', $result['reason']);
     }
 
+    public function test_consultation_uses_the_selected_extensions_recording_mode(): void
+    {
+        $driver = new GenericPhoneControlDriver(new PbxCallControl(), 'generic', 'Generic');
+        [$extension, $domain] = $this->extensionAndDomain();
+        $extension->user_record = 'outbound';
+        $esl = Mockery::mock(FreeswitchEslService::class);
+        $esl->shouldReceive('channelsForPresenceId')->with('107@example.test')
+            ->andReturn(collect([['uuid' => 'local-uuid', 'callstate' => 'ACTIVE']]));
+        $esl->shouldReceive('executeCommand')->once()->ordered()->with('uuid_hold local-uuid', false)->andReturn('+OK');
+        $esl->shouldReceive('executeCommand')->once()->ordered()->with(Mockery::on(
+            fn (string $command) => str_contains($command, 'set:fspbx_phone_control_user_record=outbound,transfer:200 XML example.test')
+        ), false)->andReturn('+OK');
+
+        $this->assertTrue($driver->send($esl, $extension, $domain, $this->group(), 'attended-transfer', '200')['sent']);
+    }
+
     public function test_blind_transfer_moves_the_far_leg_and_uses_the_extensions_context(): void
     {
         $driver = new GenericPhoneControlDriver(new PbxCallControl(), 'grandstream', 'Grandstream', ['grandstream']);
@@ -148,7 +164,11 @@ class GenericPhoneControlDriverTest extends TestCase
             ->once()
             ->andReturn(collect([['uuid' => 'local-uuid', 'callstate' => 'ACTIVE']]));
         $esl->shouldReceive('executeCommand')->once()->with('uuid_getvar local-uuid bridge_uuid', false)->andReturn('far-uuid');
-        $esl->shouldReceive('executeCommand')->once()->with('uuid_transfer far-uuid 200 XML example.test', false)->andReturn('+OK');
+        $esl->shouldReceive('executeCommand')->once()->with('uuid_getvar local-uuid recording_follow_transfer', false)->andReturn(true);
+        $bugs = simplexml_load_string('<media-bugs><media-bug><function>session_record</function></media-bug></media-bugs>');
+        $esl->shouldReceive('executeCommand')->once()->with('uuid_buglist local-uuid', false)->andReturn($bugs);
+        $esl->shouldReceive('executeCommand')->once()->with('uuid_setvar far-uuid recording_follow_transfer true', false)->andReturn('+OK');
+        $esl->shouldReceive('executeCommand')->once()->with('uuid_transfer local-uuid -bleg 200 XML example.test', false)->andReturn('+OK');
 
         $result = $driver->send($esl, $extension, $domain, $this->group(), 'blind-transfer', '200');
 

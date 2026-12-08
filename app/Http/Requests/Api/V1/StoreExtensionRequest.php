@@ -2,13 +2,19 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Models\Extensions;
 use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use App\Rules\UniqueExtension;
 use Illuminate\Validation\Rule;
+use Knuckles\Scribe\Attributes\BodyParam;
 use libphonenumber\PhoneNumberFormat;
 
+#[BodyParam(
+    'user_record', 'string', 'Calls to record for this extension. Omit this field or send `null` to leave extension recording off.',
+    required: false, example: 'inbound', enum: [...Extensions::RECORDING_MODES, null], nullable: true,
+)]
 class StoreExtensionRequest extends FormRequest
 {
     public function authorize(): bool
@@ -40,7 +46,7 @@ class StoreExtensionRequest extends FormRequest
             'directory_visible'       => ['sometimes', 'boolean'],
             'directory_exten_visible' => ['sometimes', 'boolean'],
 
-            'user_record' => ['nullable', 'boolean'],
+            'user_record' => ['nullable', 'string', Rule::in(Extensions::RECORDING_MODES)],
 
             'call_screen_enabled' => ['sometimes', 'boolean'],
 
@@ -165,11 +171,7 @@ class StoreExtensionRequest extends FormRequest
                 'example' => 'true',
             ],
 
-            // --- Recording / screening ---
-            'user_record' => [
-                'description' => 'Whether call recording is enabled. Defaults to null if omitted.',
-                'example' => 'true',
-            ],
+            // --- Call screening ---
             'call_screen_enabled' => [
                 'description' => 'Whether call screening is enabled. Defaults to false if omitted.',
                 'example' => 'false',

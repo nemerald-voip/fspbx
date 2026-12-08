@@ -4,6 +4,11 @@ namespace Tests\Unit;
 
 use App\Http\Resources\BusinessHourHolidayResource;
 use App\Http\Controllers\Api\HolidayHoursController;
+use App\Http\Requests\Api\V1\StorePhoneNumberRequest;
+use App\Http\Requests\Api\V1\UpdatePhoneNumberRequest;
+use App\Http\Requests\Api\V1\StoreRingGroupRequest;
+use App\Http\Requests\Api\V1\UpdateRingGroupRequest;
+use App\Http\Requests\StoreDynamicRouteRequest;
 use App\Http\Requests\IndexHolidayHourRequest;
 use App\Models\BusinessHour;
 use App\Models\BusinessHourHoliday;
@@ -14,6 +19,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -378,6 +385,140 @@ class CallRoutingOptionsServiceTest extends TestCase
         ]], (new CallRoutingOptionsService(RoutingDestinations::DOMAIN))->getOptions());
     }
 
+    public function test_custom_dialplan_eligibility_and_saved_transfers(): void
+    {
+        $service = new CallRoutingOptionsService(RoutingDestinations::DOMAIN);
+        $number = '*9301#';
+        $global = $this->insertDialplan($number, ['domain_uuid' => null, 'dialplan_order' => 1]);
+        $custom = $this->insertDialplan($number, [
+            'dialplan_context' => 'public', 'dialplan_xml' => '<condition hour="9-17"/>', 'dialplan_order' => 300,
+        ]);
+        $private = $this->insertDialplan('9302', ['dialplan_context' => 'custom-context', 'dialplan_xml' => '<action data="ring_group_uuid='.RoutingDestinations::TARGET.'"/>']);
+        $schedule = $this->insertDialplan('9303', ['dialplan_destination' => 'false', 'dialplan_xml' => '<condition hour="9-17"/>']);
+        $excluded = [
+            $schedule,
+            $global,
+            $this->insertDialplan('9304', ['dialplan_enabled' => 'false']),
+            $this->insertDialplan('9305', ['domain_uuid' => RoutingDestinations::TARGET]),
+            $this->insertDialplan(''),
+            $this->insertDialplan(null),
+        ];
+
+        request()->merge(['category' => 'custom_dialplans']);
+        $options = $service->getOptions();
+        $this->assertSame([$custom, $private], array_column($options, 'value'));
+        foreach ($excluded as $uuid) {
+            $this->assertNull($service->findTarget('custom_dialplans', $uuid));
+        }
+        $this->assertTrue($service->targetMatchesDestination('custom_dialplans', $custom, $number));
+        $this->assertFalse($service->targetMatchesDestination('custom_dialplans', $private, $number));
+        $target = $service->findTarget('custom_dialplans', $custom);
+        $action = $service->actionForTarget('custom_dialplans', $target, 'example.test');
+        $this->assertSame(['destination_app' => 'transfer', 'destination_data' => '*9301# XML example.test'], $action);
+        $expected = ['type' => 'custom_dialplans', 'extension' => $number, 'option' => $custom, 'name' => $options[0]['name']];
+        $this->assertSame($expected, $service->reverseEngineerDestinationActions(json_encode([$action]))[0]);
+        $this->assertSame($expected, $service->reverseEngineerForwardAction($number));
+        $this->assertSame($private, $service->reverseEngineerIVROption('transfer 9302 XML example.test')['option']);
+        $this->assertSame('time_conditions', $service->reverseEngineerIVROption('transfer 9303 XML example.test')['type']);
+        $this->insertDialplan('9306', ['app_uuid' => '4b821450-926b-175a-af93-a03c441818b1', 'dialplan_xml' => '<condition hour="9-17"/>']);
+        $this->assertSame('time_conditions', $service->reverseEngineerIVROption('transfer 9306 XML example.test')['type']);
+
+        $target->dialplan_destination = 'false';
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->actionForTarget('custom_dialplans', $target, 'example.test');
+    }
+
+    public function test_phone_number_api_validates_and_preserves_routing_targets_for_create_and_update(): void
+    {
+        $this->insertDialplan('*9301#');
+        $this->insertDialplan('9401', ['dialplan_enabled' => 'false']);
+        $this->insertDialplan('9402', ['dialplan_destination' => 'false']);
+        $this->insertDialplan('9403', ['domain_uuid' => RoutingDestinations::TARGET]);
+        $route = $this->apiDomainRoute();
+        session(['domain_uuid' => RoutingDestinations::TARGET]);
+
+        $options = [];
+        foreach (RoutingDestinations::cases() as $type => [, , $value]) {
+            $options[] = ['type' => $type, 'extension' => $value];
+        }
+        foreach ([StorePhoneNumberRequest::class, UpdatePhoneNumberRequest::class] as $class) {
+            $request = new $class(['routing_options' => $options]);
+            $request->setRouteResolver(fn () => $route);
+            $request->prepareForValidation();
+            $this->assertSame($options, $request->input('routing_options'));
+            $rules = array_filter($request->rules(), fn ($key) => str_starts_with($key, 'routing_options'), ARRAY_FILTER_USE_KEY);
+            $validator = Validator::make($request->all(), $rules);
+            $this->assertTrue($validator->passes(), $validator->errors()->toJson());
+
+            foreach (['9401', '9402', '9403', '9499', '', null, ['*9301#']] as $invalid) {
+                $request->merge(['routing_options' => [['type' => 'custom_dialplans', 'extension' => $invalid]]]);
+                $this->assertTrue(Validator::make($request->all(), $rules)->errors()->has('routing_options.0.extension'));
+            }
+            $request->merge(['routing_options' => [['type' => 'custom_dialplans']]]);
+            $this->assertTrue(Validator::make($request->all(), $rules)->errors()->has('routing_options.0.extension'));
+        }
+    }
+
+    public function test_ring_group_api_accepts_each_routing_type_and_checks_custom_dialplans_in_the_route_account(): void
+    {
+        $this->insertDialplan('*9301#');
+        $this->insertDialplan('9403', ['domain_uuid' => RoutingDestinations::TARGET]);
+        session(['domain_uuid' => RoutingDestinations::TARGET]);
+        $route = $this->apiDomainRoute();
+        foreach ([StoreRingGroupRequest::class, UpdateRingGroupRequest::class] as $class) {
+            foreach (RoutingDestinations::cases() as $type => [, , $value]) {
+                $request = new $class(['timeout_action' => $type, 'timeout_target' => $value]);
+                $request->setRouteResolver(fn () => $route);
+                $rules = array_intersect_key($request->rules(), array_flip(['timeout_action', 'timeout_target']));
+                $validator = Validator::make($request->all(), $rules);
+                $this->assertTrue($validator->passes(), $validator->errors()->toJson());
+            }
+            $request = new $class(['timeout_action' => 'custom_dialplans', 'timeout_target' => '9403',
+                'ring_group_forward_enabled' => true, 'forward_action' => 'custom_dialplans', 'forward_target' => '9403']);
+            $request->setRouteResolver(fn () => $route);
+            $rules = array_intersect_key($request->rules(), array_flip(['timeout_target', 'forward_target']));
+            $this->assertSame(['timeout_target', 'forward_target'], Validator::make($request->all(), $rules)->errors()->keys());
+            $request->merge(['timeout_target' => '*9301#', 'forward_target' => '*9301#']);
+            $this->assertTrue(Validator::make($request->all(), $rules)->passes());
+        }
+    }
+
+    public function test_dynamic_routes_validate_custom_selections_before_saving(): void
+    {
+        session(['domain_uuid' => RoutingDestinations::DOMAIN]);
+        $this->insertDialplan('9400');
+        $this->insertDialplan('9500', ['dialplan_destination' => 'false']);
+        $request = new StoreDynamicRouteRequest(['default_destination_type' => 'custom_dialplans',
+            'default_destination_target' => ['extension' => '9500'],
+            'rules' => [['destination_type' => 'custom_dialplans', 'destination_target' => '9500']]]);
+        $validator = Validator::make([], []);
+        $request->withValidator($validator);
+        $this->assertSame(['default_destination_target', 'rules.0.destination_target'], $validator->errors()->keys());
+        $request->merge(['default_destination_target' => ['extension' => '9400'],
+            'rules' => [['destination_type' => 'custom_dialplans', 'destination_target' => '9400']]]);
+        $validator = Validator::make([], []);
+        $request->withValidator($validator);
+        $this->assertTrue($validator->passes());
+    }
+
+    private function apiDomainRoute(): Route
+    {
+        $route = new Route('POST', 'domains/{domain_uuid}', fn () => null);
+        return $route->bind(\Illuminate\Http\Request::create('domains/'.RoutingDestinations::DOMAIN, 'POST'));
+    }
+
+    private function insertDialplan(?string $number, array $attributes = []): string
+    {
+        $uuid = (string) Str::uuid();
+        DB::table('v_dialplans')->insert($attributes + [
+            'dialplan_uuid' => $uuid, 'domain_uuid' => RoutingDestinations::DOMAIN,
+            'dialplan_name' => 'Test route', 'dialplan_number' => $number,
+            'dialplan_context' => 'example.test', 'dialplan_enabled' => 'true', 'dialplan_destination' => 'true',
+        ]);
+
+        return $uuid;
+    }
+
     public function test_dynamic_route_selector_excludes_disabled_and_foreign_routes(): void
     {
         Schema::create('dynamic_routes', function (Blueprint $table) {
@@ -410,6 +551,8 @@ class CallRoutingOptionsServiceTest extends TestCase
             $table->text('dialplan_xml')->nullable();
             $table->integer('dialplan_order')->nullable();
             $table->string('dialplan_enabled')->nullable();
+            $table->string('dialplan_destination')->nullable();
+            $table->string('app_uuid')->nullable();
         });
 
         Schema::create('v_extensions', function (Blueprint $table) {
