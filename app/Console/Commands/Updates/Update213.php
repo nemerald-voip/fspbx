@@ -3,17 +3,15 @@
 namespace App\Console\Commands\Updates;
 
 use App\Services\DialplanService;
+use App\Services\DialplanTemplateCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as SystemProcess;
 use Symfony\Component\Process\Process;
 use Throwable;
 
 class Update213
 {
-    private const DIALPLAN_CATALOG_PATH = 'app/dialplans/app_config.php';
-
     private const PICKUP_TEMPLATES = [
         '230_group-intercept.xml' => '15332e83-12f5-44d3-8472-633736eb4b9b',
         '290_intercept-ext.xml' => '2b7b2f82-edfe-4339-8cc5-7d0cf36e1e68',
@@ -22,11 +20,11 @@ class Update213
     public function apply(): bool
     {
         // Retired system services must not keep retrying missing PHP scripts,
-        // even if a later download or dialplan update needs to be retried.
+        // even if a later dialplan update needs to be retried.
         $this->removeLegacyQueueServices();
 
         try {
-            $this->downloadDialplanFiles();
+            app(DialplanTemplateCatalog::class)->copyToLegacy(array_keys(self::PICKUP_TEMPLATES));
             $changes = $this->patchDialplans();
             echo "Updated {$changes} stock pickup dialplan(s).\n";
         } catch (Throwable $error) {
@@ -157,83 +155,6 @@ class Update213
     private function runQueueSystemctl(array $arguments): void
     {
         SystemProcess::timeout(60)->run(['systemctl', ...$arguments])->throw();
-    }
-
-    private function downloadDialplanFiles(): void
-    {
-        // public/ is a separate repository. Existing installs need these
-        // replacements explicitly, as with the earlier dialplan XML updates.
-        $downloads = [];
-        foreach (self::PICKUP_TEMPLATES as $fileName => $appUuid) {
-            $path = 'app/dialplans/resources/switch/conf/dialplan/'.$fileName;
-            $contents = $this->downloadFromMaster($path, function (string $contents) use ($fileName, $appUuid) {
-                $previous = libxml_use_internal_errors(true);
-                try {
-                    $xml = simplexml_load_string($contents, \SimpleXMLElement::class, LIBXML_NONET);
-                    if ($xml === false || $xml->getName() !== 'extension'
-                        || (string) $xml['app_uuid'] !== $appUuid || ! self::hasPatchedCondition($contents)) {
-                        throw new \RuntimeException("Invalid or outdated pickup template: {$fileName}.");
-                    }
-                } finally {
-                    libxml_clear_errors();
-                    libxml_use_internal_errors($previous);
-                }
-            });
-            $downloads[public_path($path)] = $contents;
-        }
-
-        // Update211 removed dialplan.destination from the database. Also deploy
-        // the corrected catalog so the legacy defaults importer cannot restore it.
-        $catalog = $this->downloadFromMaster(self::DIALPLAN_CATALOG_PATH, function (string $catalog) {
-            if (! str_starts_with(ltrim($catalog), '<?php')
-                || ! str_contains($catalog, '742714e5-8cdf-32fd-462c-cbe7e3d655db')
-                || str_contains($catalog, 'd3c5a59d-e6c0-4ded-ac79-9a7fcd9e1269')) {
-                throw new \RuntimeException('Invalid or outdated dialplan catalog: '.self::DIALPLAN_CATALOG_PATH.'.');
-            }
-            // Check PHP syntax without executing downloaded code.
-            token_get_all($catalog, TOKEN_PARSE);
-        });
-        $downloads[public_path(self::DIALPLAN_CATALOG_PATH)] = $catalog;
-
-        // Validate every download before replacing any local file.
-        foreach ($downloads as $path => $contents) {
-            File::ensureDirectoryExists(dirname($path));
-            File::replace($path, $contents);
-            echo basename($path)." file downloaded and replaced successfully.\n";
-        }
-    }
-
-    private function downloadFromMaster(string $path, callable $validate): string
-    {
-        try {
-            $contents = Http::connectTimeout(10)->timeout(30)
-                ->get('https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.$path)
-                ->throw()->body();
-            $validate($contents);
-            return $contents;
-        } catch (Throwable $error) {
-            echo "Raw master download could not be used: {$error->getMessage()}\n";
-            echo "Retrying {$path} through GitHub's contents API with ref=master.\n";
-        }
-
-        // Raw branch URLs can remain stale after a push. The contents endpoint
-        // reads the same master branch without pinning this update to a commit.
-        $file = Http::connectTimeout(10)->timeout(30)->withHeaders([
-            'Accept' => 'application/vnd.github+json',
-            'User-Agent' => 'FS-PBX-Update213',
-            'Cache-Control' => 'no-cache',
-        ])->get('https://api.github.com/repos/nemerald-voip/fusionpbx/contents/'.$path, ['ref' => 'master'])
-            ->throw()->json();
-        if (! is_array($file) || ($file['type'] ?? null) !== 'file' || ($file['path'] ?? null) !== $path
-            || ($file['encoding'] ?? null) !== 'base64' || ! is_string($file['content'] ?? null)) {
-            throw new \RuntimeException("Invalid GitHub master contents response for {$path}.");
-        }
-        $contents = base64_decode($file['content'], true);
-        if ($contents === false) {
-            throw new \RuntimeException("Invalid GitHub master file encoding for {$path}.");
-        }
-        $validate($contents);
-        return $contents;
     }
 
     public function patchDialplans(): int

@@ -1,6 +1,7 @@
 <?php
 
 require_once dirname(__DIR__, 2).'/Support/CdrPickupHistory.php';
+require_once dirname(__DIR__, 2).'/Support/CdrVoicemailHandoff.php';
 
 /**
  * xml_cdr class provides methods for adding cdr records to the database
@@ -1209,6 +1210,10 @@ if (!class_exists('cdr_import')) {
 				$events = \App\Support\CdrPickupHistory::events($this->call_details['variables'] ?? [], $call_flow_array);
 				if ($events !== [] && isset($call_flow_array[0])) {
 					$call_flow_array[0]['pickup_events'] = $events;
+				}
+				$voicemail = \App\Support\CdrVoicemailHandoff::fromDetails($this->call_details);
+				if ($voicemail !== null && isset($call_flow_array[0])) {
+					$call_flow_array[0]['voicemail_handoff'] = $voicemail;
 				}
 
 				//add the call_flow to the array

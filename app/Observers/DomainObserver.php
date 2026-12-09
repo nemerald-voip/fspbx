@@ -19,6 +19,7 @@ use App\Services\BasicQueueService;
 use App\Services\DeletedDomainCallbacks;
 use App\Services\DeviceKeyTemplateService;
 use App\Services\DialplanProvisioningService;
+use App\Services\DialplanTemplateCatalog;
 use App\Services\FreeswitchEslService;
 use App\Services\LdapDirectoryDeletionService;
 use App\Services\MusicOnHoldService;
@@ -48,10 +49,22 @@ class DomainObserver
         protected FreeswitchEslService $eslService,
     ) {}
 
+    public function creating(Domain $domain): void
+    {
+        // The installer creates its first account before migrations and provisions it afterward.
+        if (app()->runningInConsole() && ! Schema::hasTable('dialplan_templates')) {
+            return;
+        }
+        app(DialplanTemplateCatalog::class)->ensureSeeded();
+    }
+
     public function created(Domain $domain): void
     {
         try {
-            $this->dialplanProvisioningService->bootstrapForDomain($domain);
+            // The fresh installer finishes provisioning its first account after migrations.
+            if (Schema::hasTable('dialplan_templates')) {
+                $this->dialplanProvisioningService->bootstrapForDomain($domain);
+            }
         } catch (\Throwable $e) {
             logger('DomainObserver: failed to bootstrap dialplans for domain '
                 . $domain->domain_name . ' - '

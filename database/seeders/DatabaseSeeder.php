@@ -26,6 +26,18 @@ class DatabaseSeeder extends Seeder
     public const DEFAULT_SETTINGS_APP_UUID = '2c2453c0-1bea-4475-9f44-4d969650de09';
 
     private const APPLICATION_PERMISSIONS = [
+        '742714e5-8cdf-32fd-462c-cbe7e3d655db' => [
+            'name' => 'Dialplan Manager',
+            'permissions' => [
+                'dialplan_view' => ['admin', 'superadmin'],
+                'dialplan_add' => ['superadmin'],
+                'dialplan_edit' => ['superadmin'],
+                'dialplan_delete' => ['superadmin'],
+                'dialplan_context' => ['superadmin'],
+                'dialplan_domain' => ['superadmin'],
+                'dialplan_all' => ['superadmin'],
+            ],
+        ],
         'f4b3b3d2-6287-489c-2a00-64529e46f2d7' => [
             'name' => 'Menu Manager',
             'permissions' => [

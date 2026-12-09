@@ -8,6 +8,7 @@ use App\Models\Domain;
 use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\DialplanProvisioningService;
+use App\Services\DialplanService;
 use App\Services\Install\BundledAppCatalog;
 use App\Services\Install\InstallSchema;
 use App\Services\MenuSelectionService;
@@ -38,6 +39,7 @@ class FreshInstallDatabaseTest extends TestCase
             'v_users', 'v_user_groups', 'v_user_logs', 'v_user_settings',
             'v_groups', 'v_group_permissions', 'v_permissions',
             'v_menus', 'v_menu_items', 'v_menu_item_groups', 'v_menu_languages',
+            'v_dialplans', 'v_dialplan_details',
             'v_default_settings', 'v_domain_settings', 'v_languages', 'v_countries',
         ] as $table) {
             $this->assertFalse(Schema::hasTable($table), "$table should be owned by the native installer");
@@ -135,6 +137,15 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertEqualsCanonicalizing($superadminPermissions, $grants['superadmin']->pluck('permission_name')->all());
 
         app(DatabaseSeeder::class)->seedPermissions();
+        $dialplanPermissions = ['dialplan_view', 'dialplan_add', 'dialplan_edit', 'dialplan_delete',
+            'dialplan_context', 'dialplan_domain', 'dialplan_all'];
+        $this->assertEqualsCanonicalizing($dialplanPermissions, DB::table('v_permissions')
+            ->where('application_uuid', '742714e5-8cdf-32fd-462c-cbe7e3d655db')->pluck('permission_name')->all());
+        $dialplanGrants = DB::table('v_group_permissions')->whereIn('permission_name', $dialplanPermissions)
+            ->get()->groupBy('group_name');
+        $this->assertEqualsCanonicalizing(['admin', 'superadmin'], $dialplanGrants->keys()->all());
+        $this->assertSame(['dialplan_view'], $dialplanGrants['admin']->pluck('permission_name')->all());
+        $this->assertEqualsCanonicalizing($dialplanPermissions, $dialplanGrants['superadmin']->pluck('permission_name')->all());
         app(DatabaseSeeder::class)->createDefaultSettings();
         $this->artisan('menu:create-fspbx')->assertSuccessful();
         $this->assertDatabaseCount('v_menus', 1);
@@ -217,6 +228,8 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertSame(1, DB::table('v_group_permissions')->where($removedGrant)->delete());
         $removedGroupGrant = ['group_name' => 'admin', 'permission_name' => 'group_member_view'];
         $this->assertSame(1, DB::table('v_group_permissions')->where($removedGroupGrant)->delete());
+        $removedDialplanGrant = ['group_name' => 'admin', 'permission_name' => 'dialplan_view'];
+        $this->assertSame(1, DB::table('v_group_permissions')->where($removedDialplanGrant)->delete());
         $removedMenuGrant = ['group_name' => 'superadmin', 'permission_name' => 'menu_item_delete'];
         $this->assertSame(1, DB::table('v_group_permissions')->where($removedMenuGrant)->delete());
         $settingsCount = DB::table('v_default_settings')->count();
@@ -265,8 +278,23 @@ class FreshInstallDatabaseTest extends TestCase
             'domain_setting_category' => 'domain', 'domain_setting_subcategory' => 'language',
             'domain_setting_name' => 'code', 'domain_setting_value' => 'fr-fr', 'domain_setting_enabled' => true,
         ]);
+        $this->app->useStoragePath($lab.'/storage');
+        $this->app->usePublicPath($lab.'/public');
+        (require database_path('migrations/2026_12_08_000001_create_dialplan_templates.php'))->up();
         $dialplans = app(DialplanProvisioningService::class);
+        $this->partialMock(DialplanService::class)->shouldReceive('clearDialplanCache')->andReturnNull();
+        $dialplans->installShared($domain);
         $dialplans->bootstrapForDomain($domain);
+        $this->partialMock(DialplanService::class)->shouldReceive('clearDialplanCache')->once()->with($domain->domain_name);
+        $customRoute = app(DialplanService::class)->save([
+            'domain_uuid' => $domainId, 'dialplan_context' => $domain->domain_name,
+            'dialplan_name' => 'custom-route', 'dialplan_continue' => 'false',
+            'dialplan_order' => 500, 'dialplan_enabled' => 'true',
+            'dialplan_details' => [
+                ['dialplan_detail_tag' => 'condition', 'dialplan_detail_type' => 'destination_number', 'dialplan_detail_data' => '^123$'],
+                ['dialplan_detail_tag' => 'action', 'dialplan_detail_type' => 'answer', 'dialplan_detail_order' => 10],
+            ],
+        ]);
         $routes = DB::table('v_dialplans')->count();
         $this->assertGreaterThan(2, $routes);
 
@@ -324,6 +352,7 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertDatabaseMissing('v_group_permissions', $grant);
         $this->assertDatabaseMissing('v_group_permissions', $removedGrant);
         $this->assertDatabaseMissing('v_group_permissions', $removedGroupGrant);
+        $this->assertDatabaseMissing('v_group_permissions', $removedDialplanGrant);
         $this->assertDatabaseHas('view_groups', [
             'group_uuid' => $customGroup, 'domain_uuid' => $domainId, 'group_name' => 'Support', 'group_permissions' => 1,
         ]);
@@ -331,26 +360,16 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertDatabaseCount('v_group_permissions', $groupCount);
         $this->assertDatabaseCount('v_default_settings', $settingsCount);
         $this->assertDatabaseCount('v_dialplans', $routes);
+        $this->assertStringContainsString('application="answer"', $customRoute->refresh()->dialplan_xml);
+        $this->assertSame(2, $customRoute->dialplan_details()->count());
 
         // Exercise the historical FS PBX wake-up update with local template copies.
         DB::table('v_default_settings')->where('default_setting_category', 'cache')
             ->where('default_setting_subcategory', 'location')->update(['default_setting_value' => $lab]);
         DB::table('v_default_settings')->where('default_setting_category', 'cache')
             ->where('default_setting_subcategory', 'method')->update(['default_setting_value' => 'file']);
-        $update = new class($lab) extends Update0942 {
-            public function __construct(string $lab)
-            {
-                parent::__construct();
-                $this->filePath = $lab.'/440_wake-up.xml';
-                $this->filePath2 = $lab.'/441_remote-wake-up.xml';
-            }
-        };
-        $dir = public_path('app/dialplans/resources/switch/conf/dialplan/');
+        $update = new Update0942();
         Http::preventStrayRequests();
-        Http::fake([
-            '*/440_wake-up.xml' => Http::response(file_get_contents($dir.'440_wake-up.xml')),
-            '*/441_remote-wake-up.xml' => Http::response(file_get_contents($dir.'441_remote-wake-up.xml')),
-        ]);
         $this->assertTrue($update->apply());
         $this->assertDatabaseCount('v_dialplans', $routes);
         foreach (['*925', '*926'] as $number) {

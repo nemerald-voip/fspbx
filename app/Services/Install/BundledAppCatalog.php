@@ -18,6 +18,7 @@ class BundledAppCatalog
         $apps = [];
         // Older public packages can still contain retired catalogs.
         $paths = array_diff(glob(public_path('{app,core,themes}/*/app_config.php'), GLOB_BRACE), [
+            public_path('app/dialplans/app_config.php'),
             public_path('app/fanvil/app_config.php'),
             public_path('app/flyingvoice/app_config.php'),
             public_path('app/grandstream/app_config.php'),

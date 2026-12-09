@@ -4,69 +4,18 @@ namespace App\Console\Commands\Updates;
 
 use App\Models\Dialplans;
 use App\Models\FusionCache;
+use App\Services\DialplanTemplateCatalog;
 use Illuminate\Support\Str;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Artisan;
 
 class Update0966
 {
-    // FreeSWITCH scripts are now committed under resources/freeswitch_scripts
-    // and deployed through the symlink created by Update183.
-    // protected $file1 = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/switch/resources/scripts/app/ring_groups/index.lua';
-    protected $file2 = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/dialplans/resources/switch/conf/dialplan/511_hotel-room-status-update.xml';
-    protected $filePath1;
-    protected $filePath2;
-    protected $filePath3;
     protected string $dpAppUuid = '9f1cb908-0345-4587-88fb-0b7f384d8587';
 
 
-    public function __construct()
+    public function apply(): bool
     {
-        // $this->filePath1 = base_path('public/app/switch/resources/scripts/app/ring_groups/index.lua');
-        // $this->filePath2 = '/usr/share/freeswitch/scripts/app/ring_groups/index.lua';
-        $this->filePath3 = 'public/app/dialplans/resources/switch/conf/dialplan/511_hotel-room-status-update.xml';
-    }
-
-    /**
-     * Apply update steps.
-     *
-     * @return bool
-     */
-    public function apply()
-    {
-        // The current committed ring group script is deployed by Update183's symlink.
-        if (!$this->downloadAndReplaceFile($this->file2, $this->filePath3, '511_hotel-room-status-update.xml')) {
-            return false;
-        }
-
-        if (!$this->upsertHotelRoomStatusDialplan()) return false;
-
-        return true;
-    }
-
-    /**
-     * Download a file from a URL and replace the local file.
-     *
-     * @return bool
-     */
-    protected function downloadAndReplaceFile($url, $filePath, $fileName)
-    {
-        try {
-            $response = Http::get($url);
-
-            if ($response->successful()) {
-                File::put($filePath, $response->body());
-                echo "$fileName file downloaded and replaced successfully.\n";
-                return true;
-            } else {
-                echo "Error downloading $fileName. Status Code: " . $response->status() . "\n";
-                return false;
-            }
-        } catch (\Exception $e) {
-            echo "Error downloading $fileName: " . $e->getMessage() . "\n";
-            return false;
-        }
+        app(DialplanTemplateCatalog::class)->copyToLegacy(['511_hotel-room-status-update.xml']);
+        return $this->upsertHotelRoomStatusDialplan();
     }
 
     protected function upsertHotelRoomStatusDialplan(): bool

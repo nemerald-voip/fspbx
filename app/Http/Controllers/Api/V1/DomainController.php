@@ -303,6 +303,8 @@ class DomainController extends Controller
             return response()
                 ->json($payload->toArray(), 201)
                 ->header('Location', "/api/v1/domains/{$domain->domain_uuid}");
+        } catch (\Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException $e) {
+            throw new ApiException(503, 'api_error', $e->getMessage(), 'service_unavailable');
         } catch (QueryException $e) {
             // Postgres unique violation = 23505
             if (($e->errorInfo[0] ?? null) === '23505') {

@@ -35,6 +35,7 @@ use App\Http\Controllers\DeviceImportExportController;
 use App\Http\Controllers\DeviceKeyTemplateController;
 use App\Http\Controllers\DeviceProfileController;
 use App\Http\Controllers\DialplanController;
+use App\Http\Controllers\DialplanTemplateController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\DomainGroupsController;
 use App\Http\Controllers\DynamicRouteController;
@@ -255,6 +256,7 @@ Route::group(['middleware' => 'auth'], function () {
 
     // Dialplans
     Route::get('dialplans', [DialplanController::class, 'index'])->name('dialplans.index');
+    Route::get('dialplan-templates', [DialplanTemplateController::class, 'index'])->name('dialplan-templates.index');
 
     // Recordings Manager
     Route::get('recordings-manager', [RecordingsManagerController::class, 'index'])->name('recordings-manager.index');

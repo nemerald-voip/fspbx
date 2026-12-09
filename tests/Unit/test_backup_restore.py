@@ -254,6 +254,15 @@ try {
             self.assertIn("list-unit-files", command.call_args.args[0])
             self.assertIn("php*-fpm.service", command.call_args.args[0])
 
+    def test_restore_selects_the_firewall_installed_on_the_replacement(self):
+        old = "event_guard.service"
+        new = "fspbx-sip-firewall.service"
+        for units, expected in [([old], old), ([old, new], new), ([new], new)]:
+            with self.subTest(units=units):
+                listing = "".join(f"{unit} enabled enabled\n" for unit in units)
+                with patch.object(restore, "run", return_value=subprocess.CompletedProcess([], 0, listing)):
+                    self.assertEqual(restore.installed_pbx_services(), [expected])
+
     def test_failed_service_start_reports_retry_and_attempts_remaining_services(self):
         services = ["nginx.service", "supervisor.service", "cron.service"]
         failure = subprocess.CalledProcessError(1, ["systemctl", "start", "nginx.service"])

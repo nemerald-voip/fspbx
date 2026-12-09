@@ -5,10 +5,9 @@ namespace App\Console\Commands\Updates;
 use App\Models\Dialplans;
 use App\Models\FusionCache;
 use App\Services\DialplanService;
+use App\Services\DialplanTemplateCatalog;
 use App\Services\FreeswitchEslService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Ramsey\Uuid\Uuid;
@@ -18,7 +17,6 @@ use Throwable;
 class Update234
 {
     private const APP_UUID = '43539dd3-d555-4498-835a-3245a0b184ca';
-    private const TEMPLATE = 'app/dialplans/resources/switch/conf/dialplan/050_user_record.xml';
 
     public function apply(): bool
     {
@@ -34,18 +32,7 @@ class Update234
                     ->update(['dialplan_destination' => 'false']);
             }
 
-            $file = public_path(self::TEMPLATE);
-            $response = Http::get('https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.self::TEMPLATE);
-            if (! $response->successful()) {
-                echo "Error downloading 050_user_record.xml. Status Code: {$response->status()}\n";
-                return false;
-            }
-            File::ensureDirectoryExists(dirname($file));
-            if (File::put($file, $response->body()) === false) {
-                throw new RuntimeException("Unable to write {$file}.");
-            }
-            echo "050_user_record.xml file downloaded and replaced successfully.\n";
-
+            app(DialplanTemplateCatalog::class)->copyToLegacy(['050_user_record.xml']);
             $service = app(DialplanService::class);
             $details = $service->normalizedDetails([
                 ['dialplan_detail_tag' => 'condition', 'dialplan_detail_order' => 5],

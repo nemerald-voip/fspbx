@@ -26,11 +26,11 @@ class RefreshAllSubscriptions extends Command
             $this->info("Querying subscriptions on connection: {$connection}");
 
             // Discover subscriptions on this server
-            $sql = 'SELECT subname FROM pg_subscription';
+            $sql = 'SELECT subname FROM pg_subscription WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())';
             $bindings = [];
 
             if ($like) {
-                $sql .= ' WHERE subname ILIKE ?';
+                $sql .= ' AND subname ILIKE ?';
                 $bindings[] = $like;
             }
 

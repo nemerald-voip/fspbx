@@ -45,7 +45,7 @@ If the source is still running, take a full backup. If you only have a database 
 
 **After a failure**, fence the failed server so it cannot return and register trunks or run jobs unexpectedly. Select the newest verified off-server copy taken before the loss or corruption. If it fails verification, keep it for investigation and try the preceding copy. Record the backup time so operators know which calls, messages and changes may be missing.
 
-**For a planned move**, rehearse with an earlier archive. At cutover, divert inbound traffic, drain calls and queued work, and pause writes from phones, web users, integrations, the scheduler and workers. On a dedicated PBX, stop cron, Nginx, Supervisor, event_guard, FreeSWITCH and the installed PHP-FPM service after draining. Check for other scheduled commands or optional services still writing. Leave PostgreSQL and local Redis available. Run `php artisan app:backup` once more, copy that final archive and keep the source fenced. A live nightly backup can capture the database and files at slightly different times.
+**For a planned move**, rehearse with an earlier archive. At cutover, divert inbound traffic, drain calls and queued work, and pause writes from phones, web users, integrations, the scheduler and workers. On a dedicated PBX, stop cron, Nginx, Supervisor, fspbx-sip-firewall, FreeSWITCH and the installed PHP-FPM service after draining. Check for other scheduled commands or optional services still writing. Leave PostgreSQL and local Redis available. Run `php artisan app:backup` once more, copy that final archive and keep the source fenced. A live nightly backup can capture the database and files at slightly different times.
 
 **If you have a redundant pair**, use the [HA recovery steps below](#redundant-installations) before choosing a source of data.
 
@@ -87,7 +87,7 @@ Apply the archive from the same root shell you used to check it.
 python3 /var/www/fspbx/install/restore-fspbx.py --apply "$archive"
 ```
 
-FS PBX imports the backup into a separate database first. It then stops the replacement's PBX services, switches to the recovered database and restores your media and settings. Once those steps succeed, it removes the temporary installer database. It starts each installed PHP-FPM service first, followed by Nginx, FreeSWITCH, event_guard, Supervisor and cron. Previously stopped or disabled services start too. Services masked in systemd stay off.
+FS PBX imports the backup into a separate database first. It then stops the replacement's PBX services, switches to the recovered database and restores your media and settings. Once those steps succeed, it removes the temporary installer database. It starts each installed PHP-FPM service first, followed by Nginx, FreeSWITCH, fspbx-sip-firewall, Supervisor and cron. Previously stopped or disabled services start too. Services masked in systemd stay off.
 
 ### Check the services before connecting phones
 
@@ -95,7 +95,7 @@ Use the service names printed by the restore. This example uses PHP 8.4. Substit
 
 ```bash
 nginx -t
-systemctl is-active php8.4-fpm nginx freeswitch event_guard supervisor cron
+systemctl is-active php8.4-fpm nginx freeswitch fspbx-sip-firewall supervisor cron
 supervisorctl status
 fs_cli -x 'status'
 fs_cli -x 'sofia status'
@@ -104,7 +104,7 @@ fs_cli -x 'sofia status'
 Look for `active` for each service, `RUNNING` for the workers you expect, and your SIP profiles in the FreeSWITCH output. If you used an older restore script that left services stopped, start the installed services on the isolated replacement, then repeat these checks.
 
 ```bash
-systemctl start php8.4-fpm nginx freeswitch event_guard supervisor cron
+systemctl start php8.4-fpm nginx freeswitch fspbx-sip-firewall supervisor cron
 ```
 
 On a standard installation FS PBX clears generated caches and rebuilds FreeSWITCH variables before startup. **If the restore requests a manual sync**, verify the FreeSWITCH configuration and cache directories on the replacement, then run the following before accepting calls. You can also sync Variables and clear the XML cache using the controls in your installed release.

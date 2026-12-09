@@ -463,7 +463,11 @@ const stepView = (flow) => {
             step.tone = 'voicemail';
             step.title = trans('Voicemail :name', { name: flow.dialplan_name });
             if (flow.voicemail_message === true) {
-                step.outcome = { text: trans('The caller left a message'), class: 'text-violet-700' };
+                const message = trans('The caller left a message');
+                step.outcome = {
+                    text: flow.voicemail_message_seconds > 0 ? `${message} (${formatDuration(flow.voicemail_message_seconds)})` : message,
+                    class: 'text-violet-700',
+                };
             } else if (flow.voicemail_message === false) {
                 step.notes.push(trans('The caller did not leave a message'));
             } else {

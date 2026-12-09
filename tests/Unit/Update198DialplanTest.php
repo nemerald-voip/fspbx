@@ -107,7 +107,7 @@ class Update198DialplanTest extends TestCase
         $method = new ReflectionMethod(DialplanProvisioningService::class, 'buildFromTemplate');
         $method->setAccessible(true);
         $arguments = [
-            base_path('public/app/dialplans/resources/switch/conf/dialplan/100_ai_agent_return.xml'),
+            resource_path('dialplans/templates/100_ai_agent_return.xml'),
             $domain,
             [],
             &$dialplans,
@@ -435,7 +435,7 @@ XML,
         $method = new ReflectionMethod(DialplanProvisioningService::class, 'buildFromTemplate');
         $method->setAccessible(true);
         $arguments = [
-            base_path('public/app/dialplans/resources/switch/conf/dialplan/' . $filename),
+            resource_path('dialplans/templates/' . $filename),
             $domain,
             [],
             &$dialplans,

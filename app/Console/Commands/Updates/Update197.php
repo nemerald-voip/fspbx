@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Updates;
 
+use App\Services\DialplanTemplateCatalog;
 use App\Models\FusionCache;
 use App\Models\GroupPermissions;
 use App\Models\MenuItem;
@@ -15,11 +16,6 @@ use Throwable;
 class Update197
 {
     private const PUBLIC_REPOSITORY_RAW_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/';
-
-    private const PUBLIC_FILES_TO_REPLACE = [
-        'resources/classes/menu.php',
-        'resources/check_auth.php',
-    ];
 
     private const LEGACY_GRANDSTREAM_WAVE_DIRECTORIES = [
         'app/gswave',
@@ -135,7 +131,6 @@ class Update197
 
     private const LEGACY_CLICK_TO_CALL_DIALPLAN_APP_UUID = '90c51470-dc31-11e3-9c1a-0800200c9a66';
 
-    private const LEGACY_CLICK_TO_CALL_DIALPLAN_TEMPLATE = 'app/dialplans/resources/switch/conf/dialplan/25_clear_sip_auto_answer.xml';
 
     private const LEGACY_PROVISION_EDITOR_MENU_ITEM_UUID = '57773542-a565-1a29-605d-6535da1a0870';
 
@@ -144,10 +139,8 @@ class Update197
     public function apply(): bool
     {
         try {
-            foreach (self::PUBLIC_FILES_TO_REPLACE as $relativePath) {
-                if (! $this->downloadAndReplaceFile($relativePath)) {
-                    return false;
-                }
+            if (! $this->downloadAndReplaceFile('resources/check_auth.php')) {
+                return false;
             }
 
             $updated = MenuItem::query()
@@ -341,8 +334,7 @@ class Update197
     private function removeLegacyClickToCallFiles(): void
     {
         $directory = public_path('app/click_to_call');
-        $removed = false;
-        $removalWarning = false;
+        $removed = app(DialplanTemplateCatalog::class)->removeFromLegacy(['25_clear_sip_auto_answer.xml']) > 0;
 
         if (File::isDirectory($directory)) {
             if (! File::deleteDirectory($directory)) {
@@ -352,25 +344,9 @@ class Update197
             $removed = true;
         }
 
-        $dialplanTemplate = public_path(self::LEGACY_CLICK_TO_CALL_DIALPLAN_TEMPLATE);
-
-        try {
-            if (File::isFile($dialplanTemplate)) {
-                if (File::delete($dialplanTemplate)) {
-                    $removed = true;
-                } else {
-                    $removalWarning = true;
-                    echo "Warning: Unable to remove legacy Click to Call dialplan template: {$dialplanTemplate}\n";
-                }
-            }
-        } catch (Throwable $exception) {
-            $removalWarning = true;
-            echo "Warning: Unable to remove legacy Click to Call dialplan template: {$exception->getMessage()}\n";
-        }
-
         if ($removed) {
             echo "Removed legacy Click to Call application files.\n";
-        } elseif (! $removalWarning) {
+        } else {
             echo "Legacy Click to Call application files were already absent.\n";
         }
     }

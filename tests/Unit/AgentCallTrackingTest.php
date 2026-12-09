@@ -37,6 +37,7 @@ class AgentCallTrackingTest extends TestCase
             $reflection->setValue(null, $value);
         }
         $this->table('v_domains', 'domain_uuid', ['domain_name']);
+        $this->table('v_menu_items', 'menu_item_uuid', ['menu_item_link']);
         $this->table('v_extensions', 'extension_uuid', ['domain_uuid', 'extension', 'number_alias', 'user_context']);
         $this->table('v_call_center_agents', 'call_center_agent_uuid', ['domain_uuid', 'agent_id', 'agent_contact', 'agent_type', 'agent_status']);
         $this->table('v_dialplans', 'dialplan_uuid', ['domain_uuid', 'app_uuid', 'dialplan_name', 'dialplan_context', 'dialplan_continue', 'dialplan_order', 'dialplan_enabled', 'dialplan_description', 'dialplan_xml', 'insert_date', 'insert_user', 'update_date', 'update_user']);
@@ -177,16 +178,13 @@ class AgentCallTrackingTest extends TestCase
 
     public function test_fresh_install_template_has_the_same_conditions_and_action(): void
     {
-        if (! File::exists(public_path(\App\Console\Commands\Updates\Update200::TEMPLATE_PATH))) {
-            $this->markTestSkipped('Fresh-install templates require the separate public repository.');
-        }
         $domain = new Domain();
         $domain->domain_uuid = 'account-a';
         $domain->domain_name = 'a.test';
         $plans = $details = [];
         (new ReflectionMethod(DialplanProvisioningService::class, 'buildFromTemplate'))->invokeArgs(
             app(DialplanProvisioningService::class),
-            [public_path(\App\Console\Commands\Updates\Update200::TEMPLATE_PATH), $domain, [], &$plans, &$details]
+            [resource_path('dialplans/templates/009_agent_call_track.xml'), $domain, [], &$plans, &$details]
         );
         $this->assertCount(1, $plans);
         $this->assertNull($plans[0]['domain_uuid']);
@@ -213,7 +211,7 @@ class AgentCallTrackingTest extends TestCase
         $this->assertNull(CallCenterAgentRuntimeStatus::normalize([])['activity']);
     }
 
-    public function test_update_downloads_missing_public_template_and_installs_idempotently(): void
+    public function test_update_installs_idempotently_with_the_public_catalog_absent(): void
     {
         $previous = public_path();
         $this->app->usePublicPath($this->cacheDirectory.'/public');
@@ -227,9 +225,7 @@ class AgentCallTrackingTest extends TestCase
         try {
             $this->assertTrue((new Update200())->apply());
             $this->assertTrue((new Update200())->apply());
-            $this->assertSame($template, File::get(public_path(Update200::TEMPLATE_PATH)));
-            Http::assertSentCount(1);
-            Http::assertSent(fn ($request) => $request->url() === 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.Update200::TEMPLATE_PATH);
+            Http::assertNothingSent();
             $this->assertSame(1, DB::table('v_dialplans')->count());
             $this->assertSame(2, DB::table('v_dialplan_details')->count());
             $this->assertFileDoesNotExist($directoryCache);
@@ -239,21 +235,21 @@ class AgentCallTrackingTest extends TestCase
         }
     }
 
-    public function test_failed_or_invalid_template_download_does_not_activate_tracking(): void
+    public function test_tracking_install_is_independent_of_unavailable_or_invalid_remote_files(): void
     {
         $previous = public_path();
         $this->app->usePublicPath($this->cacheDirectory.'/public');
         Http::fakeSequence()->push('not found', 404)->push('<invalid>')->push('<extension app_uuid="wrong"/>');
-        $this->mock(\App\Services\FreeswitchEslService::class)->shouldNotReceive('executeCommand');
+        $this->mock(\App\Services\FreeswitchEslService::class)->shouldReceive('executeCommand')->with('reloadxml')->times(3)->andReturn('+OK');
         $directoryCache = $this->cache('directory:201@a.test');
         ob_start();
         try {
             for ($i = 0; $i < 3; $i++) {
-                $this->assertFalse((new Update200())->apply());
-                $this->assertFileDoesNotExist(public_path(Update200::TEMPLATE_PATH));
-                $this->assertSame(0, DB::table('v_dialplans')->count());
-                $this->assertFileExists($directoryCache);
+                $this->assertTrue((new Update200())->apply());
+                $this->assertSame(1, DB::table('v_dialplans')->count());
+                $this->assertFileDoesNotExist($directoryCache);
             }
+            Http::assertNothingSent();
         } finally {
             ob_end_clean();
             $this->app->usePublicPath($previous);

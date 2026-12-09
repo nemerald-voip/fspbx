@@ -1,0 +1,5 @@
+<extension name="user_record" number="" context="${domain_name}" continue="true" app_uuid="43539dd3-d555-4498-835a-3245a0b184ca" enabled="true" order="50">
+	<condition>
+		<action application="lua" data="extension_recording.lua prepare" inline="true"/>
+	</condition>
+</extension>

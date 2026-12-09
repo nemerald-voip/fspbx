@@ -22,6 +22,7 @@ class InstallSchema
         $this->ensureUsersSchema();
         $this->ensureGroupsSchema();
         $this->ensureMenuSchema();
+        $this->ensureDialplansSchema();
         $this->ensurePhoneNumbersSchema();
         $this->ensureExtensionsSchema();
         $this->ensureRingGroupsSchema();
@@ -229,6 +230,46 @@ class InstallSchema
                 $table->text('permission_assigned')->nullable();
                 $table->text('group_name')->nullable();
                 $table->uuid('group_uuid')->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+    }
+
+    public function ensureDialplansSchema(): void
+    {
+        if (!Schema::hasTable('v_dialplans')) {
+            Schema::create('v_dialplans', function (Blueprint $table) {
+                $table->uuid('domain_uuid')->nullable();
+                $table->uuid('dialplan_uuid')->primary();
+                $table->uuid('app_uuid')->nullable();
+                $table->text('hostname')->nullable();
+                $table->text('dialplan_context')->nullable();
+                $table->text('dialplan_name')->nullable();
+                $table->text('dialplan_number')->nullable();
+                $table->text('dialplan_destination')->nullable();
+                $table->text('dialplan_continue')->nullable();
+                $table->text('dialplan_xml')->nullable();
+                $table->rawColumn('dialplan_order', 'numeric')->nullable();
+                $table->text('dialplan_enabled')->nullable();
+                $table->text('dialplan_description')->nullable();
+                $table->char('template_signature', 64)->nullable();
+                $this->addAuditColumns($table);
+            });
+        }
+
+        if (!Schema::hasTable('v_dialplan_details')) {
+            Schema::create('v_dialplan_details', function (Blueprint $table) {
+                $table->uuid('domain_uuid')->nullable();
+                $table->uuid('dialplan_uuid')->nullable();
+                $table->uuid('dialplan_detail_uuid')->primary();
+                $table->text('dialplan_detail_tag')->nullable();
+                $table->text('dialplan_detail_type')->nullable();
+                $table->text('dialplan_detail_data')->nullable();
+                $table->text('dialplan_detail_break')->nullable();
+                $table->text('dialplan_detail_inline')->nullable();
+                $table->rawColumn('dialplan_detail_group', 'numeric')->nullable();
+                $table->rawColumn('dialplan_detail_order', 'numeric')->nullable();
+                $table->boolean('dialplan_detail_enabled')->nullable();
                 $this->addAuditColumns($table);
             });
         }

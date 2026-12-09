@@ -5,6 +5,8 @@ namespace Tests\Unit;
 use App\Console\Commands\RefreshModules;
 use App\Console\Commands\UpdateApp;
 use App\Console\Commands\Updates\Update233;
+use App\Console\Commands\Updates\Update234;
+use App\Console\Commands\Updates\Update235;
 use App\Models\ProFeatures;
 use App\Services\GitHubApiService;
 use App\Services\KeygenAPIService;
@@ -15,6 +17,7 @@ use Illuminate\Container\Container;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
@@ -42,6 +45,7 @@ class UpdateAppModuleRefreshTest extends TestCase
         mkdir($this->directory.'/config', 0777, true);
         file_put_contents($this->directory.'/config/version.php', '<?php return ["release" => "99.0.0"];');
         $this->app = new Application($this->directory);
+        $this->app->instance('files', new Filesystem());
         $this->app->instance('config', new Repository(['app' => ['version' => '99.0.0']]));
         $this->app->instance('translator', new Translator(new ArrayLoader(), 'en-us'));
         Facade::clearResolvedInstances();
@@ -121,6 +125,9 @@ class UpdateAppModuleRefreshTest extends TestCase
         $step = $this->createMock(Update233::class);
         $step->expects($this->once())->method('apply')->willReturn(true);
         $this->app->instance(Update233::class, $step);
+        $nextStep = $this->createStub(Update234::class);
+        $nextStep->method('apply')->willReturn(true);
+        $this->app->instance(Update234::class, $nextStep);
         $service = $this->createMock(ProFeaturesService::class);
         $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
         $this->app->instance(ProFeaturesService::class, $service);
@@ -132,6 +139,30 @@ class UpdateAppModuleRefreshTest extends TestCase
             $this->assertSame($installed === '2.3.2' && $release === '2.3.3',
                 str_contains($this->output->fetch(), 'Applying update steps for version 2.3.3'));
         }
+    }
+
+    public function test_only_crossing_235_checks_the_legacy_unit_and_runs_the_handoff(): void
+    {
+        File::shouldReceive('exists')->once()->with('/etc/systemd/system/event_guard.service')->andReturn(true);
+        Process::fake();
+        $service = $this->createMock(ProFeaturesService::class);
+        $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
+        $this->app->instance(ProFeaturesService::class, $service);
+        $handoff = ['bash', base_path('install/upgrade-sip-firewall.sh')];
+
+        foreach ([['2.3.4', '2.3.4', 0], ['2.3.4', '2.3.5', 1], ['2.3.5', '2.3.5', 1], ['2.3.5', '2.3.6', 1]] as [$installed, $release, $runs]) {
+            config(['app.version' => $installed]);
+            file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
+            $this->command()->handle();
+            Process::assertRanTimes(fn ($process) => $process->command === $handoff, $runs);
+        }
+    }
+
+    public function test_235_skips_a_server_without_the_legacy_unit(): void
+    {
+        File::shouldReceive('exists')->once()->with('/etc/systemd/system/event_guard.service')->andReturn(false);
+        $this->assertTrue((new Update235())->apply());
+        Process::assertNothingRan();
     }
 
     public function test_laravel_10_hands_the_update_to_a_fresh_process_before_running_hooks(): void

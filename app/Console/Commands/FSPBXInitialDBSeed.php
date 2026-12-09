@@ -90,9 +90,6 @@ class FSPBXInitialDBSeed extends Command
 
         $this->info("Domain 'admin.localhost' created successfully.");
 
-        // Also finish provisioning a domain left by an interrupted install.
-        app(DialplanProvisioningService::class)->bootstrapForDomain($domain);
-
         // Step 4: Create or Update Superadmin User
         $username = "fspbx@fspbx.com";
         $password = Str::random(25);
@@ -173,7 +170,12 @@ class FSPBXInitialDBSeed extends Command
 
         // Step 8: Run Laravel Migrations
         $this->info("Running database migrations...");
-        Artisan::call('migrate', ['--force' => true]); // --force to prevent confirmation prompt
+        if ($this->call('migrate', ['--force' => true]) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+        $dialplans = app(DialplanProvisioningService::class);
+        $dialplans->installShared($domain);
+        $dialplans->bootstrapForDomain($domain);
         $this->info("Database migrations completed successfully.");
 
         // Step 10: Run Recommended Settings Seeder
@@ -228,6 +230,8 @@ class FSPBXInitialDBSeed extends Command
         $this->updatePermissions();
         $this->restartFreeSwitch();
         $this->restartSupervisorJobs();
+        $this->info('Starting FS PBX SIP Firewall...');
+        (new Process(['bash', base_path('install/install-sip-firewall.sh')], timeout: 180))->mustRun();
 
         // Step 20: Display Installation Summary
         $this->displayCompletionMessage($username, $password);

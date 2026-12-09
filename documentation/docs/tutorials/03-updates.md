@@ -96,6 +96,10 @@ After the migrations are complete, run the following on **both servers**:
 php artisan db:refresh-subscriptions
 ```
 
+After the first upgrade that introduces Dialplan Templates, let replication finish. Open **Dialplan Templates** on the server whose legacy dialplans you want to keep, or create the first new account there. The next application update can also initialize an empty catalog. If the legacy dialplan folder is already gone at first use, FS PBX loads only the shipped defaults.
+
+Once the catalog replicates, the other server skips its own legacy files. If both updaters find an empty catalog, they both import and a later update removes duplicates after replication catches up.
+
 ---
 
 ## Examples

@@ -19,75 +19,133 @@ class DialplanProvisioningService
      */
     public function bootstrapForDomain(Domain $domain): void
     {
-        $templateDir = base_path('public/app/dialplans/resources/switch/conf/dialplan/');
-
-        if (!File::isDirectory($templateDir)) {
-            logger('DialplanProvisioningService: dialplan template directory not found: ' . $templateDir);
-            return;
+        $templates = app(DialplanTemplateCatalog::class)->effective();
+        $existing = Dialplans::where('domain_uuid', $domain->domain_uuid)->whereNotNull('app_uuid')->pluck('app_uuid')->all();
+        $plans = $details = [];
+        foreach ($templates as $template) {
+            $this->buildFromTemplate($template->getAttributes(), $domain, $existing, $plans, $details);
         }
-
-        $xmlFiles = File::glob($templateDir . '/*.xml');
-        if (empty($xmlFiles)) {
-            logger('DialplanProvisioningService: no dialplan templates found in ' . $templateDir);
-            return;
-        }
-
-        $this->importTemplates($domain, $xmlFiles, skipInvalid: true);
+        $this->insertRoutes($plans, $details);
     }
 
-    public function importTemplates(Domain $domain, array $xmlFiles, bool $skipInvalid = false): void
+    public function installShared(Domain $domain): void
     {
-        // Get app_uuids already present for this domain (or global)
-        $existingAppUuids = Dialplans::query()
-            ->where(function ($q) use ($domain) {
-                $q->where('domain_uuid', $domain->domain_uuid)
-                    ->orWhereNull('domain_uuid');
-            })
-            ->whereNotNull('app_uuid')
-            ->pluck('app_uuid')
-            ->all();
+        foreach (app(DialplanTemplateCatalog::class)->shipped()->where('shared', true)->keys() as $filename) {
+            $this->applySharedTemplate($domain, $filename);
+        }
+    }
 
-        $insertDialplans = [];
-        $insertDetails   = [];
-
-        foreach ($xmlFiles as $xmlFile) {
-            try {
-                $this->buildFromTemplate(
-                    $xmlFile,
-                    $domain,
-                    $existingAppUuids,
-                    $insertDialplans,
-                    $insertDetails
-                );
-            } catch (\Throwable $e) {
-                if (!$skipInvalid) {
-                    throw $e;
+    /** Release steps pass the previous shipped XML to update an existing stock route. */
+    public function applySharedTemplate(Domain $domain, string $filename, ?string $previousXml = null): void
+    {
+        $catalog = app(DialplanTemplateCatalog::class);
+        $template = $catalog->describeFile($filename, File::get(resource_path('dialplans/templates/'.$filename)));
+        if (! $template['shared']) {
+            throw new \InvalidArgumentException("Expected a shared dialplan in {$filename}.");
+        }
+        DB::transaction(function () use ($domain, $filename, $catalog, $template, $previousXml) {
+            $routes = DB::table('v_dialplans')->whereNull('domain_uuid')->where('app_uuid', $template['template_key'])
+                ->lockForUpdate()->get();
+            $plans = $details = [];
+            $this->buildFromTemplate($template, $domain, [], $plans, $details);
+            $new = $plans[0];
+            if ($previousXml === null && $routes->isEmpty()) {
+                $new['template_signature'] = $this->signature($new, $details);
+                $this->insertRoutes([$new], $details);
+            } elseif ($previousXml !== null && $routes->count() === 1) {
+                $live = (array) $routes->first();
+                $oldPlans = $oldDetails = [];
+                $this->buildFromTemplate($catalog->describeFile($filename, $previousXml), $domain, [], $oldPlans, $oldDetails);
+                $liveDetails = $this->routeDetails($live['dialplan_uuid']);
+                if ($this->signature($live, $liveDetails) !== $this->signature($oldPlans[0], $oldDetails)) {
+                    return;
                 }
-                logger(
-                    'DialplanProvisioningService: failed to parse template ' . $xmlFile . ' - ' .
-                    $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine()
-                );
+                $uuid = $live['dialplan_uuid'];
+                $new['dialplan_xml'] = $this->normalizeDialplanXml($new['dialplan_xml'], $uuid, $new['dialplan_name']);
+                $new['dialplan_uuid'] = $uuid;
+                $new['template_signature'] = $this->signature($new, $details);
+                DB::table('v_dialplans')->where('dialplan_uuid', $uuid)->update($new);
+                DB::table('v_dialplan_details')->where('dialplan_uuid', $uuid)->delete();
+                foreach ($details as &$detail) {
+                    $detail['dialplan_uuid'] = $uuid;
+                }
+                unset($detail);
+                $this->insertRoutes([], $details);
+            } else {
+                return;
+            }
+            DB::afterCommit(fn () => app(DialplanService::class)->clearDialplanCache($new['dialplan_context']));
+        });
+    }
+
+    public function deduplicateShared(): int
+    {
+        $groups = DB::table('v_dialplans')->select('app_uuid', 'template_signature')->whereNull('domain_uuid')
+            ->whereNotNull('template_signature')->groupBy('app_uuid', 'template_signature')->havingRaw('COUNT(*) > 1')->get();
+        $removed = 0;
+        foreach ($groups as $group) {
+            $removed += DB::transaction(function () use ($group) {
+                $routes = DB::table('v_dialplans')->whereNull('domain_uuid')->where('app_uuid', $group->app_uuid)
+                    ->where('template_signature', $group->template_signature)->orderBy('dialplan_uuid')->lockForUpdate()->get();
+                $stock = $routes->filter(fn ($route) => $this->signature((array) $route, $this->routeDetails($route->dialplan_uuid)) === $group->template_signature);
+                $duplicates = $stock->skip(1)->pluck('dialplan_uuid');
+                if ($duplicates->isEmpty()) {
+                    return 0;
+                }
+                DB::table('v_dialplan_details')->whereIn('dialplan_uuid', $duplicates)->delete();
+                $count = DB::table('v_dialplans')->whereIn('dialplan_uuid', $duplicates)->delete();
+                DB::afterCommit(fn () => app(DialplanService::class)->clearDialplanCache($stock->first()->dialplan_context));
+                return $count;
+            });
+        }
+        return $removed;
+    }
+
+    private function routeDetails(string $uuid): array
+    {
+        return DB::table('v_dialplan_details')->where('dialplan_uuid', $uuid)
+            ->orderBy('dialplan_detail_group')->orderBy('dialplan_detail_order')->lockForUpdate()->get()
+            ->map(fn ($row) => (array) $row)->all();
+    }
+
+    private function signature(array $plan, array $details): string
+    {
+        $values = [];
+        foreach (['app_uuid', 'hostname', 'dialplan_context', 'dialplan_name', 'dialplan_number', 'dialplan_destination',
+            'dialplan_continue', 'dialplan_order', 'dialplan_enabled', 'dialplan_description'] as $field) {
+            $values[] = (string) ($plan[$field] ?? '');
+        }
+        // Ignore only the generated route UUID. Administrator XML edits remain significant.
+        $values[] = preg_replace('/\buuid="'.preg_quote($plan['dialplan_uuid'], '/').'"/', 'uuid=""', (string) $plan['dialplan_xml'], 1);
+        foreach ($details as $detail) {
+            foreach (['tag', 'type', 'data', 'break', 'inline', 'group', 'order', 'enabled'] as $field) {
+                $value = $detail['dialplan_detail_'.$field] ?? '';
+                $values[] = $field === 'enabled' ? filter_var($value, FILTER_VALIDATE_BOOLEAN) : (string) $value;
             }
         }
+        return hash('sha256', json_encode($values, JSON_THROW_ON_ERROR));
+    }
 
-        if (empty($insertDialplans)) {
-            return;
+    public function importTemplates(Domain $domain, array $xmlFiles): void
+    {
+        $existing = Dialplans::where(fn ($query) => $query->where('domain_uuid', $domain->domain_uuid)->orWhereNull('domain_uuid'))
+            ->whereNotNull('app_uuid')->pluck('app_uuid')->all();
+        $plans = $details = [];
+        $catalog = app(DialplanTemplateCatalog::class);
+        foreach ($xmlFiles as $file) {
+            $this->buildFromTemplate($catalog->describeFile(basename($file), File::get($file)), $domain, $existing, $plans, $details);
         }
+        $this->insertRoutes($plans, $details);
+    }
 
-        DB::transaction(function () use ($insertDialplans, $insertDetails) {
-            Dialplans::insert($insertDialplans);
-
-            foreach (array_chunk($insertDetails, 500) as $chunk) {
+    private function insertRoutes(array $plans, array $details): void
+    {
+        DB::transaction(function () use ($plans, $details) {
+            Dialplans::insert($plans);
+            foreach (array_chunk($details, 500) as $chunk) {
                 DialplanDetails::insert($chunk);
             }
         });
-
-        logger(sprintf(
-            'DialplanProvisioningService: created %d dialplans / %d details for new domain %s',
-            count($insertDialplans),
-            count($insertDetails),
-            $insertDialplans[0]['dialplan_context'] ?? 'n/a'
-        ));
     }
 
     /**
@@ -95,38 +153,32 @@ class DialplanProvisioningService
      * Mutates $insertDialplans and $insertDetails arrays.
      */
     protected function buildFromTemplate(
-        string $xmlFile,
+        array $template,
         Domain $domain,
         array $existingAppUuids,
         array &$insertDialplans,
-        array &$insertDetails
+        array &$insertDetails,
     ): void {
-        $xmlString = File::get($xmlFile);
+        $xmlString = $template['content'];
         if (!$xmlString) {
-            throw new \UnexpectedValueException("Empty dialplan template: {$xmlFile}");
+            throw new \UnexpectedValueException("Empty dialplan template: {$template['name']}");
         }
 
-        // PIN length – configurable if you want
-        $pinLength = 8;
-
-        // Replace template variables
         $xmlString = str_replace('{v_context}', $domain->domain_name, $xmlString);
-        $xmlString = str_replace('{v_pin_number}', $this->generateNumericPin($pinLength), $xmlString);
+        if (str_contains($xmlString, '{v_pin_number}')) {
+            $xmlString = str_replace('{v_pin_number}', $this->generateNumericPin(), $xmlString);
+        }
 
         /** @var SimpleXMLElement|false $xml */
         $xml = simplexml_load_string($xmlString);
         if ($xml === false || $xml->getName() !== 'extension') {
-            throw new \UnexpectedValueException("Invalid dialplan extension: {$xmlFile}");
+            throw new \UnexpectedValueException("Invalid dialplan extension: {$template['name']}");
         }
 
         $dialplan = json_decode(json_encode($xml), true);
 
-        if (empty($dialplan) || !isset($dialplan['@attributes'])) {
-            throw new \UnexpectedValueException("Missing dialplan attributes: {$xmlFile}");
-        }
-
-        $attrs   = $dialplan['@attributes'];
-        $appUuid = $attrs['app_uuid'] ?? null;
+        $attrs = $dialplan['@attributes'] ?? [];
+        $appUuid = $template['template_key'];
 
         // Same behavior as Fusion: skip if this app_uuid already exists for domain/global
         if ($appUuid && in_array($appUuid, $existingAppUuids, true)) {
@@ -146,15 +198,15 @@ class DialplanProvisioningService
             'dialplan_uuid'        => $dialplanUuid,
             'domain_uuid'          => $domainUuid,
             'app_uuid'             => $appUuid,
-            'dialplan_name'        => $attrs['name'] ?? basename($xmlFile, '.xml'),
+            'dialplan_name'        => trim($attrs['name'] ?? '') !== '' ? $attrs['name'] : $template['name'],
             'dialplan_number'      => $attrs['number'] ?? null,
             'dialplan_context'     => $dialplanContext,
             'dialplan_destination' => $attrs['destination'] ?? null,
             'dialplan_continue'    => $attrs['continue'] ?? null,
-            'dialplan_order'       => $attrs['order'] ?? 0,
+            'dialplan_order'       => $template['dialplan_order'],
             'dialplan_enabled'     => $attrs['enabled'] ?? 'true',
             'dialplan_description' => $attrs['description'] ?? null,
-            'dialplan_xml'         => $this->normalizeDialplanXml($xmlString, $dialplanUuid),
+            'dialplan_xml'         => $this->normalizeDialplanXml($xmlString, $dialplanUuid, $template['name']),
         ];
 
         // Ensure the condition array is uniform
@@ -272,7 +324,7 @@ class DialplanProvisioningService
     /**
      * Normalize template XML into dialplan_xml:
      */
-    protected function normalizeDialplanXml(string $xmlString, string $dialplanUuid): string
+    protected function normalizeDialplanXml(string $xmlString, string $dialplanUuid, string $fallbackName): string
     {
         $xmlString = preg_replace('/^<\?xml[^>]*\?>\s*/', '', $xmlString);
         $xmlString = trim($xmlString);
@@ -293,7 +345,7 @@ class DialplanProvisioningService
         $xpath = new \DOMXPath($dom);
 
         // Remove any node with enabled="false" (actions, conditions, etc.)
-        foreach ($xpath->query('//*[@enabled="false"]') as $node) {
+        foreach ($xpath->query('//*[@enabled="false" and parent::*]') as $node) {
             $node->parentNode?->removeChild($node);
         }
 
@@ -308,6 +360,9 @@ class DialplanProvisioningService
         $extension = $xpath->query('/extension')->item(0);
 
         if ($extension instanceof \DOMElement) {
+            if (trim($extension->getAttribute('name')) === '') {
+                $extension->setAttribute('name', $fallbackName);
+            }
             // Force uuid
             $extension->setAttribute('uuid', $dialplanUuid);
 

@@ -1,0 +1,318 @@
+{
+  "source": {
+    "repository": "nemerald-voip/fusionpbx",
+    "directory": "app/dialplans/resources/switch/conf/dialplan",
+    "application_release": "Release-version-0.9.0",
+    "public_master_at_release": "fe1af59f92a8bbbdf1e0768206f5d802c614b540",
+    "through_public_master": "d6ff533d9143ac5b2e6763d4995b5de22fd1b24d",
+    "additional_baseline": "5.1.0",
+    "revisions": "Public master snapshots and release tags. Values are SHA-256 of the unmodified file bytes under each filename."
+  },
+  "files": {
+    "009_agent_call_track.xml": [
+      "2ca51f11eb349654af55a4ade053cba3448a503c2d03d181a156066a04c68fc8"
+    ],
+    "010_caller_details.xml": [
+      "d3c05a7bddb68242d87de099a3458df5ee77eea0d01a165e19368db156d99ef6"
+    ],
+    "010_user_exists.xml": [
+      "b6e95f1241646d355df7fecb94c9c89c87034033c8d12a3d99713d7cd2a86874"
+    ],
+    "015_caller_details.xml": [
+      "9db78ac748be40704015127ca9ab1db790042693ae93f48ee54b6bd6415bd7f0"
+    ],
+    "018_global-variables.xml": [
+      "756ae08a070c07822d3ee0fc495eea277b181690f4b5c4876487901f2626d163"
+    ],
+    "019_default_caller_id.xml": [
+      "89978eacbc96d48eba5341dafbcb8cb7705ab47163be62cb501340ed3603cf55"
+    ],
+    "020_domain-variables.xml": [
+      "75e773d07c940e4acc712832b33e54b983b19e8691e750bc5fb5adab0a22a966",
+      "a8fa214996b94a79af04341d9bac81b8848ba6c24ca95d736257852a0d7bec3a"
+    ],
+    "021_check-billing-suspension.xml": [
+      "57ba6e74f928749f41396b114a86720b6989b4820a58e431fc7b496d7e68e29c",
+      "699e9b5adad432bb790b55a131b560f3c00e8309db6ab1d6980012ceb5db86e7"
+    ],
+    "025_call_limit.xml": [
+      "1ce15c359e4ce61e95ce4185cfa467e74ac7fe918ff02c35b551c51447e39226"
+    ],
+    "030_is_loopback.xml": [
+      "dd962ab5d33a0aa8888108a2fd2d5fbd171b52a50c6d60195234ba51744b6bcc"
+    ],
+    "035_call_direction.xml": [
+      "a95c647450ade67c5c321bcdcfbf241d234290e92ff9da65f4f202e7181a3b42"
+    ],
+    "035_is_local.xml": [
+      "5c026967375200b3c3aa8787c12129ae0541fab58ff0f83c2727ad31bcfbea7c"
+    ],
+    "040_call_block.xml": [
+      "0d5029c2e9b9f873fb6af64eaa48c34d4eee89bac3a2b627939cfebcb5fe751a",
+      "5430006a1d45421bc3756336aa31b2901071995aaf4719346d1d78eb61980717"
+    ],
+    "041_is_whitelisted.xml": [
+      "64db4a9c2c68e39db7e396bfc0f8d645bb64062ff782876457c4d57630e6e12f",
+      "7249c0e676d94e86177d557a3a2d0baa1d88e67985737289dcb8b178b70882d5",
+      "d1709c2296b208e46667ea04641d8e9246cb2c2e9678e0f813c5e27f9e5db261",
+      "e97b3d9c1d56a1c4b2460b9c315e9da783bcf072559dbc89d86af9c65899b9e0"
+    ],
+    "045_call_recording_on_demand.xml": [
+      "4829fc1011640d74b756d602daae77651deac0c9bb7eaebe525ade6dba9e24ca"
+    ],
+    "050_user_record.xml": [
+      "4f6ac85e7e3fda8f663bb84e43e6b86c0f3dea4e07f703be478942c6c502aec3",
+      "661238540cc5f50ca30a8837c4914d5bb00d9bbeba48cf88df83a551e99ed070"
+    ],
+    "055_rtp_has_crypto.xml": [
+      "312555520038321d61bd18a73595765ac82595c0212473b5aa5bb93cac1c6e6a"
+    ],
+    "060_redial.xml": [
+      "a39890c9a7b261916f9c1b9959bf75f119631fd62f321a7832e1980b1fdcb6bb"
+    ],
+    "070_speed_dial.xml": [
+      "b22bf126a41864ae83c61e24f64ecc312d3c8e9fb4848a16ba37ec6e5b6fda7b"
+    ],
+    "080_caller_id.xml": [
+      "94b2a698f63a4c6fdbc20077c68398f6c8fc15b5355891b8f9799f5634ae00da"
+    ],
+    "080_default_caller_id.xml": [
+      "f4e752b14afbb2bfef875c3b0785bee0d5456824aead183a72674455af9fb73f"
+    ],
+    "080_outbound_caller_id.xml": [
+      "67c25f2b3a30c2625bea3ecdf3ff548bb11b86dc09fe449cd2e1133b79f82ec0"
+    ],
+    "080_user_hold_music.xml": [
+      "615b3521a3636439537ad9a3a65b033c7e8445e1885bc6bf190cab7bd6cbe353"
+    ],
+    "085_bind_digit_action.xml": [
+      "6c3549043e6dbf2a5b011768eaab6657da06ff3fd67b92b3fabd7fcb1c09f4bf",
+      "7e6987467e4f552306b19d17f969dd028007991b09f295ab79ae6ebbf78b91d1"
+    ],
+    "100_ai_agent_return.xml": [
+      "ffd0ae4fee82b0e6454b8481c1584788dba7dbf189e39fdcf2d18b2c2b28b2c2"
+    ],
+    "100_e911_peerless.xml": [
+      "1b917513c96f0243a90026c5ba5a7a7726f3ac3e8238db5019bd7d2e264c98b2"
+    ],
+    "100_e911_synch.xml": [
+      "5f115715e9f4475460f5ef6d54edcf6a323e80ee93a1d18dc593f1d28cb135e2"
+    ],
+    "100_e911_thinq.xml": [
+      "e215c230f1d9a9d908af1a7f1d6b49dbe601f93dad3905c1ba9a372bad4083e4"
+    ],
+    "130_distinctive-ring-local.xml": [
+      "6dbd524f76dd5264f03c3e24d78b5d887c662ad40312dfd3ca87cdac24a551a3"
+    ],
+    "200_agent_status.xml": [
+      "8e776269ace3c9e91b530e8672fdb27fe7cbe7d5cf4038ac0f47927517f3cf02",
+      "bf058df68dfab9f2b3c9e5dd9e95ec4ef72e28b9d3eafed50d0722cb9f5484f1"
+    ],
+    "210_agent_status_id.xml": [
+      "a617cfb8410f338aad26bd648bad5c25c78c5a81d9c3053bb55cc91dfc342989"
+    ],
+    "215_agent_status_break.xml": [
+      "3359778739360858eb0831419e48221a4e1dfd3196bb9004462c828675291dd0",
+      "39441cb8c14de325fa38044135b9c1a1bf615641a3ee9fdb0ed761de0cb29760"
+    ],
+    "220_provision.xml": [
+      "28cbbd210927b58ade8710b88b5a098de38fd2adc3330679f39bbbbab68a53e5"
+    ],
+    "230_group-intercept.xml": [
+      "94512dbc031f5d8fecee35b9b785fc2183fdc80873216fbc91cfe9ac88632838",
+      "d5f80de432a25c5c953926dc54710a2829222a37c468dd7e13cb2645c539a994"
+    ],
+    "240_page.xml": [
+      "02600275a8dd2c03f10e7740b6231005eaa3deff7799aa0e79f67a39a1f582f1",
+      "8fde96f5c2af0f74d1669769dfde6fa940fbc8739269d89037f7da10bf41facc"
+    ],
+    "241_INTERCOM.xml": [
+      "b34173bc0a53ba02004fffaaf8f9fe3a59914c0aa37d46f003594d8a2a3bb781"
+    ],
+    "250_conf-xfer.xml": [
+      "9137404f894379c40cdad93bc0d0d63dde7e88edd3d868e1e53e2091a47fa9c5"
+    ],
+    "250_page-extension.xml": [
+      "27caec21ec10e1c553681ed887b448892660268d9a812ca60438f6c3068f11df"
+    ],
+    "25_clear_sip_auto_answer.xml": [
+      "108a40fae8d17aa1b5d73172437ed3ec79e46caaee16b4180d29501456f1c93e"
+    ],
+    "260_eavesdrop.xml": [
+      "c6d865c0f03f48b93fa5ecc20515c2e6fd87953a08a4d8eee7cab68dd11a9226"
+    ],
+    "270_call_privacy.xml": [
+      "abb93e0d874098794dd928d1bfcf6524d5098df519484d3ebed43fffd55c1a1f"
+    ],
+    "280_call_return.xml": [
+      "b1f38268e8ae8bce47a6bcc8f4107e6a632faea12397209022dafe34d569f32a"
+    ],
+    "290_intercept-ext-polycom.xml": [
+      "4bc5a96f138c6bbd1c58f265977020f591645079038e493f4427b862934ac597"
+    ],
+    "290_intercept-ext.xml": [
+      "0fc7515484f9b69af10c28c96cdb48af0a3f13bc541bc30eddc682882172d763",
+      "f31cf321e7477ed0aed21c555a0e1189ee6e6a7583c2841650d82c749a0db905"
+    ],
+    "290_number_queue.xml": [
+      "284e753602f8c78a1bf11d5b1c6c03dfce825e4f585d9453bec0d999b84aea81"
+    ],
+    "300_dx.xml": [
+      "a3e9b1d8c2b97222f074943300a32638ecbe385e7907dbcbce6ca2d55b7a5a3e"
+    ],
+    "310_att_xfer.xml": [
+      "2a4b9209353b247631afb8f404b4066ccf58b2c92d05f1259653f732707ef303"
+    ],
+    "310_extension-to-voicemail.xml": [
+      "447c08126c715e8534f07c4a3c97b361c7568231a4bed222526e978afa037de6"
+    ],
+    "310_send_to_voicemail.xml": [
+      "d4b54af9cf220a9f30736c49f30018f2bad4d267dc206b4cd3bb1f607bb20316"
+    ],
+    "320_vmain.xml": [
+      "3971d7a39cc589d31ad5c8101688f7cfbc5bb9de9cd83d240b98f63667904f66",
+      "87b0e691ea19b0d78535a214ddfdefbd94953baa990582dbdb237c30c95ec533",
+      "d7367da95661dfcb0ff968f77dcf4dbaeda33c9af928e885e827a4dbd21cd1e6"
+    ],
+    "320_xfer_vm.xml": [
+      "16e259b38f8163c6c4db35b6bbe3ada3fc425caea56533ad0ebc4428528f7083"
+    ],
+    "330_is_transfer.xml": [
+      "dd6b7fd205a5577f01eba5ab27013216354f8878afb2e3796081bd597dfeee13"
+    ],
+    "330_vmain_user.xml": [
+      "454075b4f71faa06b422f5d783aba3f36b3f5d44e9f3e00d3960afd3df0b2468"
+    ],
+    "340_cf.xml": [
+      "26a2ce8bcf6ea753d22b4ff19c28521d35125a650b699e23665e3243b1648788"
+    ],
+    "340_delay_echo.xml": [
+      "1d257ecf6d60da171a0c79aacbc47f6064958f0aafd0db9c6ded8d04a5fb5136"
+    ],
+    "350_echo.xml": [
+      "75ad795d51afef53fc0057ce290274f165e2f91cfca366ed441d2d5dcdcae49f"
+    ],
+    "350_please_hold.xml": [
+      "9b9ea0966a0825587a2f53ba3a243d63d942c0715f337899ad03398f483d4d8e"
+    ],
+    "360_is_zrtp_secure.xml": [
+      "9dae911f0c99c3e1131cb1354e46bb1c5b90c90e8998f000b1067e0c509f16fa"
+    ],
+    "360_milliwatt.xml": [
+      "36d75e076378fa279b426a62fb76e0334ff91c76f786a133748be78d6995722f"
+    ],
+    "370_is_secure.xml": [
+      "1f98ad2fdfe48ce9b60e7e10c596fa26e86b2c9984fef378982255d82b55ad52"
+    ],
+    "370_tone_stream.xml": [
+      "7b7c65c1bd996305a45cf55e60d056bc52da4ca498e6fc4a526f8c6c1ca68d3b"
+    ],
+    "380_hold_music.xml": [
+      "e163e31b9521ce7b12be66f4c41139ad86bcb5f3317d23e56d913161189b0c09"
+    ],
+    "400_recordings.xml": [
+      "28056098c819098fa29cb0e69e25d3e431f491e758332454a148ad444cc02ea8",
+      "b740f693ef987442574de796f5c96f1a3d0ba08f5cc7c3fed3dadefab63c2b1d",
+      "c8130b0d54e22ad2e897339897fe7c6dd68769419d5bdd5021fce37e26572c7a"
+    ],
+    "420_disa.xml": [
+      "8cc3151406b3f36b80c1572a468045adf4fe7c3d067af8f53e6f64e23a82d6b6"
+    ],
+    "430_directory.xml": [
+      "44a8ff666b04d493786dcb5bd6a81115903a030f86bcf86dbdedcce3cb7a63b4"
+    ],
+    "440_wake-up.xml": [
+      "7aab80a8570b9861c49ef13586f09f06d925fb7966c26d5e1acffa17d659b433",
+      "a3d73e94d7c0ce9c5bbf8f50a789d47ddd04b0d0b5d3c5435855e9a2629f11ed",
+      "f4d6729822bd2ea3f29265ba7d363c87c323b46e44a91dfc7a0f40b5f1ff09d1"
+    ],
+    "441_remote-wake-up.xml": [
+      "8b25a4a0c68dc23ac778e6072b79309cc4bae85f5b59b52121b507dcfc76e1f4"
+    ],
+    "470_valet_park.xml": [
+      "6c9d787b74e0cfe7bf2ca5f5a3bf449d49d39f770fddc3d15c559d8c98eab5dd",
+      "d0cc4d9650953751a9c79df383ba2edbd8639946df0ae167e6555cc7b0816c7e"
+    ],
+    "470_valet_park_auto.xml": [
+      "dbef3a764776eb428f408f3725f682b753d022ef98b73ccb1c7fb190d21d77b0"
+    ],
+    "474_valet_park_in.xml": [
+      "7a06bda259dd5f4b8f8a083cb3af39aae4c6f4ae3b57f9571ab283a98a12df12"
+    ],
+    "475_valet_park_out.xml": [
+      "5613bbf9de54825a93f219b43958ff5a15f1ba1a5ef2713b9afbf24e429e93f5"
+    ],
+    "480_operator.xml": [
+      "badbb5d23f80dec4bc33f312bbbc02e6f974332ecadc2366037c118ba10b0037"
+    ],
+    "485_operator-forward.xml": [
+      "4f242ee8443b9ced9113c35f13e5e318c3c80f3862ec08244961c1eab59fb106"
+    ],
+    "490_do-not-disturb.xml": [
+      "feaf358752460fef34359f64bf31304ac32c1350dcd90e76aacb1b122f17b170"
+    ],
+    "495_call_screen.xml": [
+      "04ee9b6c07b4fa108db54ecbbfb9f6902e07faf3295deb05237c75b253feef53"
+    ],
+    "500_call-forward.xml": [
+      "c4443234032f90265716f7d39ce95f6eb7f58326545ba13f5833e6ea17b7436d"
+    ],
+    "500_ring-group-forward.xml": [
+      "0b629caf9e30a5db1c7925c9883e16041c2f00d04c6e5117df48aeee2d39fd70"
+    ],
+    "507_call_forward_not_registered.xml": [
+      "e5b44bcfd0aad724e6566740310e0a9b30036607a93a61f1a5858e5f478f49c5"
+    ],
+    "508_call_flow_toggle.xml": [
+      "dc2601734046335ebaf377d9aab2674755227cc0d41c2f14f66b8dfafed5e486"
+    ],
+    "509_follow_me_toggle.xml": [
+      "8b13f92f2dee26acc5d6045fae3bca1903bde667ec14ce01acddffe7bc11c38a"
+    ],
+    "510_follow-me.xml": [
+      "a104141c932125e4353d13c7be068513e16e5adf1fbfeda78759c4b6758eed91"
+    ],
+    "511_hotel-room-status-update.xml": [
+      "195bb47184bfb39f69b9782f9cfe2779ea383af561bc9299cdca1bdcc47f16b0",
+      "b5298b6ba94606dd9da8a0bce3ab098703b3dd1b52b66e6fedd172f6d722b993"
+    ],
+    "515_call-forward-all.xml": [
+      "6656db29754d8a411d8cff760d1dbde998511622d24c0ca6a0a640378738b30f"
+    ],
+    "520_follow-me-destinations.xml": [
+      "5988906891fd0fa4049b8b544ed26dbb07286680e71134592393acc08912b239"
+    ],
+    "530_talking_clock_date_and_time.xml": [
+      "c6ccca0f52c5dc2c6c62c46358680f83edb19834d07d50b1c9eed060f994dcd5"
+    ],
+    "540_talking_clock_time.xml": [
+      "b1cc545df4ff5e74dbafbbefd43fea81dec184d326b1da396b27b267ce30f1da"
+    ],
+    "550_talking_clock_date.xml": [
+      "5e1211c7602a2105a8b3b425db4b42a65bb34557336c66570938fa807cd0350c"
+    ],
+    "560_extension_queue.xml": [
+      "c5564ff90d8ffdf98a8df50d69a375b69d36ae1c8ab8f27d4a71e6dbc1c7ef36"
+    ],
+    "570_nway_conference.xml": [
+      "653c872fb9ff892cbaf555ebed5ca86004302089f5340d77318dbf27d33d5968"
+    ],
+    "870_cidlookup.xml": [
+      "5010cd77628ad25f5f17096e2b19a4d4ab8344721b7a21c2cd7b6224c16e853f"
+    ],
+    "890_local_extension.xml": [
+      "31ab232184b189ba6eea497d4caba6f47979165b0587e706ea7f8f861ffd6a80",
+      "73c8bab8a4850a0b5b8433eea0188bb6629e244229200e2bc506f4e690f7a879"
+    ],
+    "895_bxfer-return.xml": [
+      "ec21bf47ef31169aab2e10ecf19ba0cd4922d47fb2708453aeca3a2853838b82"
+    ],
+    "900_voicemail.xml": [
+      "d2b55f1978cbeaca3b8cec3d97b632674c539d25203c5ad0d1022e6fe3980bad"
+    ],
+    "999_not-found.xml": [
+      "08206c650706ba8f5d89ff966f2880482b71d9f6a3e3a2877c36c6a6af60598a",
+      "e14754645f41deca091b2cce40fd401fc907fa8e4e6a48ed59160339a0f8caea"
+    ]
+  }
+}

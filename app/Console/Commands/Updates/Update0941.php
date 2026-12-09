@@ -7,23 +7,14 @@ use App\Models\Dialplans;
 use App\Models\Domain;
 use App\Models\FusionCache;
 use App\Services\DialplanProvisioningService;
+use App\Services\DialplanTemplateCatalog;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Symfony\Component\Process\Process;
 use Illuminate\Support\Facades\Artisan;
 
 
 class Update0941
 {
-    protected $fileUrl = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/app/dialplans/resources/switch/conf/dialplan/440_wake-up.xml';
-    protected $filePath;
-
-    public function __construct()
-    {
-        $this->filePath = base_path('public/app/dialplans/resources/switch/conf/dialplan/440_wake-up.xml');
-    }
-
     /**
      * Apply update steps.
      *
@@ -31,9 +22,7 @@ class Update0941
      */
     public function apply()
     {
-        if (!$this->downloadAndReplaceFile($this->fileUrl, $this->filePath, '440_wake-up.xml')) {
-            return false;
-        }
+        $files = app(DialplanTemplateCatalog::class)->copyToLegacy(['440_wake-up.xml']);
 
         // Create symlink if it doesn't exist
         $this->createSymlink('/var/www/fspbx/resources/lua', '/usr/share/freeswitch/scripts/lua');
@@ -47,38 +36,14 @@ class Update0941
         // Update menu links if the FS PBX menu exists
         $this->updateMenuLinks();
 
-        DB::transaction(function () {
+        DB::transaction(function () use ($files) {
             $this->removeDialplans();
             $service = app(DialplanProvisioningService::class);
-            Domain::query()->eachById(fn (Domain $domain) => $service->importTemplates($domain, [$this->filePath]));
+            Domain::query()->eachById(fn (Domain $domain) => $service->importTemplates($domain, $files));
         });
         FusionCache::clear('dialplan.*');
 
         return true;
-    }
-
-    /**
-     * Download a file from a URL and replace the local file.
-     *
-     * @return bool
-     */
-    protected function downloadAndReplaceFile($url, $filePath, $fileName)
-    {
-        try {
-            $response = Http::get($url);
-
-            if ($response->successful()) {
-                File::put($filePath, $response->body());
-                echo "$fileName file downloaded and replaced successfully.\n";
-                return true;
-            } else {
-                echo "Error downloading $fileName. Status Code: " . $response->status() . "\n";
-                return false;
-            }
-        } catch (\Exception $e) {
-            echo "Error downloading $fileName: " . $e->getMessage() . "\n";
-            return false;
-        }
     }
 
     /**

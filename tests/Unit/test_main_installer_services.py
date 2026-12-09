@@ -1,7 +1,8 @@
-"""Run only the installer's final stage with isolated files and stubbed services."""
+"""Exercise fresh-install stages with isolated files and stubbed services."""
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -31,10 +32,6 @@ class MainInstallerServiceTests(unittest.TestCase):
         script = (helpers + r'''
 cd "$FIXTURE/app" || exit 98
 sudo() {
-    if [[ "$*" == 'systemctl restart event_guard' ]]; then
-        printf 'event_guard restart\n' >> "$FIXTURE/commands"
-        return "${EVENT_GUARD_EXIT:-0}"
-    fi
     if [[ "$1" != cp ]]; then
         echo "Unexpected early service action: $*" >&2
         return 91
@@ -61,10 +58,25 @@ sleep() { return 0; }
         return subprocess.run(['bash', '-c', script], capture_output=True, text=True,
                               env=os.environ | {'FIXTURE': str(self.root)} | env)
 
+    def test_checkout_permissions_preserve_certificate_executables(self):
+        source = (REPO / 'install/install.sh').read_text()
+        permissions = source[source.index('# Set directory permissions'):source.index('# Change group ownership')]
+        scripts = ['dehydrated_fspbx_hook.sh', 'deploy_nginx_certificate.sh']
+        for name in scripts:
+            shutil.copy2(REPO / 'install' / name, self.app / 'install' / name)
+
+        script = 'sudo() { "$@"; }\nprint_success() { echo "$@"; }\n' + permissions
+        result = subprocess.run(['bash', '-c', script.replace('/var/www/fspbx', str(self.app))],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in scripts:
+            self.assertTrue(os.access(self.app / 'install' / name, os.X_OK), name)
+        self.assertFalse(os.access(self.app / 'install/horizon.conf', os.X_OK))
+
     def test_new_install_loads_templates_and_reaches_final_setup_without_starting_workers(self):
         result = self.run_final_stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual((self.root / 'commands').read_text(), 'initial-seed\nevent_guard restart\n')
+        self.assertEqual((self.root / 'commands').read_text(), 'initial-seed\n')
         self.assertIn('All installation tasks completed successfully!', result.stdout)
         for path in (self.app / 'install').iterdir():
             self.assertEqual((self.config / path.name).read_bytes(), path.read_bytes())
@@ -89,11 +101,12 @@ sleep() { return 0; }
         self.assertIn('Error occurred during database seeding', result.stdout)
         self.assertNotIn('All installation tasks completed successfully!', result.stdout)
 
-    def test_event_guard_start_failure_stops_installation(self):
-        result = self.run_final_stage(EVENT_GUARD_EXIT='1')
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('Error occurred while starting event_guard service.', result.stdout)
-        self.assertNotIn('All installation tasks completed successfully!', result.stdout)
+    def test_native_firewall_readiness_precedes_the_installer_splash(self):
+        setup = (REPO / 'app/Console/Commands/FSPBXInitialDBSeed.php').read_text()
+        start = setup.index("base_path('install/install-sip-firewall.sh')")
+        self.assertLess(setup.index('$this->restartFreeSwitch();'), start)
+        self.assertLess(setup.index('->mustRun();', start), setup.index('$this->displayCompletionMessage('))
+        self.assertNotIn('event_guard', (REPO / 'install/install-sip-firewall.sh').read_text())
 
     def test_configuration_copy_failure_stops_before_final_setup(self):
         result = self.run_final_stage(FAIL_COPY='1')

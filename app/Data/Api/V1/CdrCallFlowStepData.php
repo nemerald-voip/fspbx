@@ -40,5 +40,6 @@ class CdrCallFlowStepData extends Data
         public string|Optional|null $queue_result = new Optional(),
         public string|Optional|null $queue_reason = new Optional(),
         public bool|Optional|null $voicemail_message = new Optional(),
+        public int|Optional|null $voicemail_message_seconds = new Optional(),
     ) {}
 }

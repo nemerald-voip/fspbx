@@ -26,6 +26,8 @@
             </template>
 
             <template #action>
+                <a v-if="permissions.manage_templates && !isCategoryView" href="/dialplan-templates"
+                    class="mr-3 self-center text-sm font-semibold text-indigo-600 hover:underline">{{ $t("Dialplan Templates") }}</a>
                 <button v-if="createButtonVisible" type="button" @click.prevent="handleCreateButtonClick"
                     class="rounded-md bg-indigo-600 px-2.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
                     {{ $t("Create") }}

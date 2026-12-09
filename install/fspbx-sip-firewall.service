@@ -1,0 +1,18 @@
+[Unit]
+Description=FS PBX SIP Firewall
+After=network.target freeswitch.service postgresql.service redis-server.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/fspbx
+ExecStart=/usr/bin/php /var/www/fspbx/artisan esl:listen-sip-firewall
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=90s
+
+[Install]
+WantedBy=multi-user.target

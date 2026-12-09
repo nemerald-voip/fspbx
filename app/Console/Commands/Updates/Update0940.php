@@ -14,7 +14,7 @@ class Update0940
     public function apply()
     {
         // Enable and restart required systemd services
-        $this->enableAndRestartServices(['email_queue', 'fax_queue', 'event_guard']);
+        $this->enableAndRestartServices(['email_queue', 'fax_queue']);
 
         return true;
     }

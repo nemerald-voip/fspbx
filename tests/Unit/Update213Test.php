@@ -14,8 +14,6 @@ class Update213Test extends TestCase
 {
     private const TEMPLATE_DIRECTORY = 'app/dialplans/resources/switch/conf/dialplan/';
     private const TEMPLATE_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.self::TEMPLATE_DIRECTORY;
-    private const CATALOG_PATH = 'app/dialplans/app_config.php';
-    private const CATALOG_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.self::CATALOG_PATH;
     private const CONTENTS_URL = 'https://api.github.com/repos/nemerald-voip/fusionpbx/contents/';
     private const TEMPLATES = [
         '230_group-intercept.xml' => '15332e83-12f5-44d3-8472-633736eb4b9b',
@@ -76,10 +74,7 @@ class Update213Test extends TestCase
         $responses = [];
         foreach (self::TEMPLATES as $fileName => $appUuid) {
             $responses[self::TEMPLATE_URL.$fileName] = $overrides[$fileName] ?? Http::response($this->template($fileName));
-        }
-        $responses[self::CATALOG_URL] = $overrides['app_config.php'] ?? Http::response($this->catalog());
-        foreach ([...array_keys(self::TEMPLATES), 'app_config.php'] as $fileName) {
-            $path = $fileName === 'app_config.php' ? self::CATALOG_PATH : self::TEMPLATE_DIRECTORY.$fileName;
+            $path = self::TEMPLATE_DIRECTORY.$fileName;
             $responses[self::CONTENTS_URL.$path.'?ref=master'] = $masterResponses[$fileName]
                 ?? Http::response(['message' => 'Unavailable'], 503);
         }
@@ -89,34 +84,15 @@ class Update213Test extends TestCase
     private function masterResponse(string $fileName, string $contents): array
     {
         return ['type' => 'file', 'encoding' => 'base64', 'content' => base64_encode($contents),
-            'path' => $fileName === 'app_config.php' ? self::CATALOG_PATH : self::TEMPLATE_DIRECTORY.$fileName];
+            'path' => self::TEMPLATE_DIRECTORY.$fileName];
     }
 
-    private function catalog(bool $obsolete = false): string
-    {
-        $contents = <<<'PHP'
-<?php
-$apps[$x]['uuid'] = '742714e5-8cdf-32fd-462c-cbe7e3d655db';
-$apps[$x]['permissions'][0]['name'] = 'dialplan_view';
-
-PHP;
-        if ($obsolete) {
-            $contents .= <<<'PHP'
-$apps[$x]['default_settings'][0]['default_setting_uuid'] = 'd3c5a59d-e6c0-4ded-ac79-9a7fcd9e1269';
-$apps[$x]['default_settings'][0]['default_setting_category'] = 'dialplan';
-$apps[$x]['default_settings'][0]['default_setting_subcategory'] = 'destination';
-PHP;
-        }
-        return $contents;
-    }
-
-    public function test_apply_replaces_existing_public_templates_and_catalog_and_is_safe_to_repeat(): void
+    public function test_apply_refreshes_only_the_two_pickup_files_and_is_safe_to_repeat(): void
     {
         $this->fakeDownloads();
         File::ensureDirectoryExists(public_path(self::TEMPLATE_DIRECTORY));
-        File::put(public_path(self::CATALOG_PATH), $this->catalog(true));
         foreach (self::TEMPLATES as $fileName => $appUuid) {
-            File::put(public_path(self::TEMPLATE_DIRECTORY.$fileName), 'old template');
+            File::copy(base_path('tests/Fixtures/dialplans/'.$fileName), public_path(self::TEMPLATE_DIRECTORY.$fileName));
             $this->insert($fileName, $appUuid, $this->xml());
         }
         $untouched = ['290_intercept-ext-polycom.xml', '330_vmain_user.xml', '999_custom.xml'];
@@ -144,24 +120,23 @@ PHP;
         }
 
         foreach (self::TEMPLATES as $fileName => $appUuid) {
-            $this->assertSame($this->template($fileName), File::get(public_path(self::TEMPLATE_DIRECTORY.$fileName)));
+            $this->assertFileEquals(resource_path('dialplans/templates/'.$fileName), public_path(self::TEMPLATE_DIRECTORY.$fileName));
             $this->assertSame($this->xml('<action application="lua" data="intercept.lua"/>'),
                 DB::table('v_dialplans')->where('dialplan_uuid', $fileName)->value('dialplan_xml'));
         }
         foreach ($untouched as $fileName) {
             $this->assertSame('unchanged '.$fileName, File::get(public_path(self::TEMPLATE_DIRECTORY.$fileName)));
         }
-        $this->assertSame($this->catalog(), File::get(public_path(self::CATALOG_PATH)));
         $this->assertSame($custom, DB::table('v_dialplans')->where('dialplan_uuid', 'custom')->value('dialplan_xml'));
         $this->assertStringContainsString('Updated 2 stock pickup dialplan(s).', $output);
         $this->assertStringContainsString('Updated 0 stock pickup dialplan(s).', $output);
         $this->assertSame(2, $update->reloads);
         $this->assertSame(2, $update->queueCleanups);
         $this->assertSame(['fs-cdr-service'], $update->getSupervisorProgramsToRestart());
-        Http::assertSentCount(6);
+        Http::assertNothingSent();
     }
 
-    public function test_stale_raw_files_are_refetched_from_master_and_validated_before_replacement(): void
+    public function test_stale_remote_files_do_not_recreate_the_public_catalog(): void
     {
         $raw = [];
         $master = [];
@@ -170,8 +145,6 @@ PHP;
                 'application="intercept" data="$1"', $this->template($name)));
             $master[$name] = Http::response($this->masterResponse($name, $this->template($name)));
         }
-        $raw['app_config.php'] = Http::response($this->catalog(true));
-        $master['app_config.php'] = Http::response($this->masterResponse('app_config.php', $this->catalog()));
         $this->fakeDownloads($raw, $master);
         $cache = Mockery::mock(DialplanService::class);
         $cache->shouldReceive('clearDialplanCache')->once()->with('global');
@@ -187,21 +160,20 @@ PHP;
             $output = ob_get_clean();
         }
         foreach (self::TEMPLATES as $name => $appUuid) {
-            $this->assertSame($this->template($name), File::get(public_path(self::TEMPLATE_DIRECTORY.$name)));
+            $this->assertFileDoesNotExist(public_path(self::TEMPLATE_DIRECTORY.$name));
         }
-        $this->assertSame($this->catalog(), File::get(public_path(self::CATALOG_PATH)));
-        $this->assertStringContainsString('ref=master', $output);
-        Http::assertSentCount(6);
+        $this->assertStringContainsString('Updated 0 stock pickup dialplan(s).', $output);
+        Http::assertNothingSent();
     }
 
     /** @dataProvider invalidMasterResponses */
-    public function test_unusable_master_fallback_preserves_every_local_file(string $failure): void
+    public function test_unusable_remote_catalog_does_not_block_the_native_pickup_files(string $failure): void
     {
         $name = '290_intercept-ext.xml';
         $file = $this->masterResponse($name, $this->template($name));
         $response = match ($failure) {
             'rate-limited' => Http::response(['message' => 'API rate limit exceeded'], 403),
-            'wrong-path' => Http::response(array_replace($file, ['path' => self::CATALOG_PATH])),
+            'wrong-path' => Http::response(array_replace($file, ['path' => self::TEMPLATE_DIRECTORY.'230_group-intercept.xml'])),
             'invalid-base64' => Http::response(array_replace($file, ['content' => '!not base64!'])),
             'missing-content' => Http::response(['type' => 'file']),
             'outdated-xml' => Http::response($this->masterResponse($name,
@@ -209,27 +181,26 @@ PHP;
         };
         $this->fakeDownloads([$name => Http::response('temporarily unavailable', 503)], [$name => $response]);
         File::ensureDirectoryExists(public_path(self::TEMPLATE_DIRECTORY));
-        File::put(public_path(self::CATALOG_PATH), $this->catalog(true));
         foreach (self::TEMPLATES as $fileName => $appUuid) {
-            File::put(public_path(self::TEMPLATE_DIRECTORY.$fileName), 'previous '.$fileName);
+            File::copy(base_path('tests/Fixtures/dialplans/'.$fileName), public_path(self::TEMPLATE_DIRECTORY.$fileName));
         }
         $cache = Mockery::mock(DialplanService::class);
-        $cache->shouldNotReceive('clearDialplanCache');
+        $cache->shouldReceive('clearDialplanCache')->once()->with('global');
         $this->app->instance(DialplanService::class, $cache);
         $update = new class extends Update213 {
             public function removeLegacyQueueServices(): bool { return true; }
-            protected function reloadXml(): void { throw new \LogicException('Unexpected reload'); }
+            protected function reloadXml(): void {}
         };
         ob_start();
         try {
-            $this->assertFalse($update->apply());
+            $this->assertTrue($update->apply());
+            Http::assertNothingSent();
         } finally {
             ob_end_clean();
         }
         foreach (self::TEMPLATES as $fileName => $appUuid) {
-            $this->assertSame('previous '.$fileName, File::get(public_path(self::TEMPLATE_DIRECTORY.$fileName)));
+            $this->assertFileEquals(resource_path('dialplans/templates/'.$fileName), public_path(self::TEMPLATE_DIRECTORY.$fileName));
         }
-        $this->assertSame($this->catalog(true), File::get(public_path(self::CATALOG_PATH)));
     }
 
     public static function invalidMasterResponses(): array
@@ -238,58 +209,50 @@ PHP;
     }
 
     /** @dataProvider downloadFailures */
-    public function test_download_failure_preserves_local_files_and_saved_dialplans(string $failure, string $fileName): void
+    public function test_download_failure_allows_public_files_and_live_pickup_routes_to_be_updated(string $failure): void
     {
-        $isCatalog = $fileName === 'app_config.php';
+        $fileName = '290_intercept-ext.xml';
         $response = match ($failure) {
             'http' => Http::response('unavailable', 503),
             'empty' => Http::response(''),
             'html' => Http::response('<html>Unavailable</html>'),
-            'malformed' => Http::response($isCatalog ? $this->catalog().'$broken =' : '<extension'),
-            'outdated' => Http::response($isCatalog ? $this->catalog(true) : str_replace('application="lua" data="intercept.lua"',
+            'malformed' => Http::response('<extension'),
+            'outdated' => Http::response(str_replace('application="lua" data="intercept.lua"',
                 'application="intercept" data="$1"', $this->template($fileName))),
-            'wrong-app' => Http::response($isCatalog
-                ? str_replace('742714e5-8cdf-32fd-462c-cbe7e3d655db', '15332e83-12f5-44d3-8472-633736eb4b9b', $this->catalog())
-                : $this->template('230_group-intercept.xml')),
+            'wrong-app' => Http::response($this->template('230_group-intercept.xml')),
             'connection' => fn () => throw new ConnectionException('Connection timed out'),
         };
         $this->fakeDownloads([$fileName => $response]);
         File::ensureDirectoryExists(public_path(self::TEMPLATE_DIRECTORY));
-        File::put(public_path(self::CATALOG_PATH), $this->catalog(true));
         foreach (self::TEMPLATES as $name => $appUuid) {
-            File::put(public_path(self::TEMPLATE_DIRECTORY.$name), 'previous '.$name);
+            File::copy(base_path('tests/Fixtures/dialplans/'.$name), public_path(self::TEMPLATE_DIRECTORY.$name));
             $this->insert($name, $appUuid, $this->xml());
         }
         $cache = Mockery::mock(DialplanService::class);
-        $cache->shouldNotReceive('clearDialplanCache');
+        $cache->shouldReceive('clearDialplanCache')->once()->with('global');
         $this->app->instance(DialplanService::class, $cache);
         $update = new class extends Update213 {
             public function removeLegacyQueueServices(): bool { return true; }
-            protected function reloadXml(): void { throw new \LogicException('Unexpected reload'); }
+            protected function reloadXml(): void {}
         };
         ob_start();
         try {
-            $this->assertFalse($update->apply());
+            $this->assertTrue($update->apply());
+            Http::assertNothingSent();
         } finally {
             $output = ob_get_clean();
         }
-        $this->assertStringContainsString('Error applying update 2.1.3:', $output);
-        $this->assertSame($this->catalog(true), File::get(public_path(self::CATALOG_PATH)));
+        $this->assertStringContainsString('Updated 2 stock pickup dialplan(s).', $output);
         foreach (self::TEMPLATES as $name => $appUuid) {
-            $this->assertSame('previous '.$name, File::get(public_path(self::TEMPLATE_DIRECTORY.$name)));
-            $this->assertSame($this->xml(), DB::table('v_dialplans')->where('dialplan_uuid', $name)->value('dialplan_xml'));
+            $this->assertFileEquals(resource_path('dialplans/templates/'.$name), public_path(self::TEMPLATE_DIRECTORY.$name));
+            $this->assertSame($this->xml('<action application="lua" data="intercept.lua"/>'),
+                DB::table('v_dialplans')->where('dialplan_uuid', $name)->value('dialplan_xml'));
         }
     }
 
     public static function downloadFailures(): array
     {
-        $cases = [];
-        foreach (['290_intercept-ext.xml', 'app_config.php'] as $fileName) {
-            foreach (['http', 'empty', 'html', 'malformed', 'outdated', 'wrong-app', 'connection'] as $failure) {
-                $cases[$fileName.' '.$failure] = [$failure, $fileName];
-            }
-        }
-        return $cases;
+        return array_map(fn ($failure) => [$failure], ['http', 'empty', 'html', 'malformed', 'outdated', 'wrong-app', 'connection']);
     }
 
     public function test_stock_xml_and_rules_are_repaired_once_without_touching_custom_or_voicemail_routes(): void

@@ -604,21 +604,12 @@ else
     exit 1
 fi
 
-# Set directory permissions to 755
+# Set directory permissions to 755 and preserve the files' checkout modes
 sudo find /var/www/fspbx -type d -exec chmod 755 {} \;
 if [ $? -eq 0 ]; then
     print_success "All directories set to 755 permissions successfully."
 else
     print_error "Error occurred while setting directory permissions."
-    exit 1
-fi
-
-# Set file permissions to 644
-sudo find /var/www/fspbx -type f -exec chmod 644 {} \;
-if [ $? -eq 0 ]; then
-    print_success "All files set to 644 permissions successfully."
-else
-    print_error "Error occurred while setting file permissions."
     exit 1
 fi
 
@@ -650,41 +641,6 @@ else
 fi
 
 # Legacy email_queue/fax_queue services are retired; native queues use Horizon.
-# Update settings for event_guard service
-# Copy event_guard service file
-sudo cp /var/www/fspbx/public/app/event_guard/resources/service/debian.service /etc/systemd/system/event_guard.service
-if [ $? -eq 0 ]; then
-    print_success "event_guard service file copied successfully."
-else
-    print_error "Error occurred while copying event_guard service file."
-    exit 1
-fi
-
-# Update settings for event_guard service
-sudo sed -i "s|WorkingDirectory=/var/www/fusionpbx|WorkingDirectory=/var/www/fspbx/public|" /etc/systemd/system/event_guard.service
-if [ $? -eq 0 ]; then
-    print_success "Updated WorkingDirectory for event_guard service successfully."
-else
-    print_error "Error occurred while updating WorkingDirectory for event_guard service."
-    exit 1
-fi
-
-sudo sed -i "s|ExecStart=/usr/bin/php /var/www/fusionpbx/app/event_guard/resources/service/event_guard.php|ExecStart=/usr/bin/php /var/www/fspbx/public/app/event_guard/resources/service/event_guard.php|" /etc/systemd/system/event_guard.service
-if [ $? -eq 0 ]; then
-    print_success "Updated ExecStart for event_guard service successfully."
-else
-    print_error "Error occurred while updating ExecStart for event_guard service."
-    exit 1
-fi
-
-# Enable event_guard service
-sudo systemctl enable event_guard
-if [ $? -eq 0 ]; then
-    print_success "event_guard service enabled successfully."
-else
-    print_error "Error occurred while enabling event_guard service."
-    exit 1
-fi
 
 # Reload systemd daemon to apply changes
 sudo systemctl daemon-reload
@@ -749,9 +705,4 @@ if ! php artisan fspbx:initial-seed; then
     exit 1
 fi
 
-# The native installer creates the log table before Event Guard starts consuming events.
-if ! sudo systemctl restart event_guard; then
-    print_error "Error occurred while starting event_guard service."
-    exit 1
-fi
 print_success "All installation tasks completed successfully!"

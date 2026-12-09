@@ -11,6 +11,7 @@ use App\Data\Api\V1\CdrCallFlowStepData;
 use App\Exceptions\ApiException;
 use App\Models\BasicDialerCampaignAttempt;
 use App\Models\OutboundFax;
+use App\Support\CdrVoicemailHandoff;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -695,6 +696,7 @@ class CdrDataService
                     queue_result: $row['queue_result'] ?? new Optional(),
                     queue_reason: $row['queue_reason'] ?? new Optional(),
                     voicemail_message: array_key_exists('voicemail_message', $row) ? $row['voicemail_message'] : new Optional(),
+                    voicemail_message_seconds: $row['voicemail_message_seconds'] ?? new Optional(),
                 );
             })
             ->all();
@@ -764,7 +766,8 @@ class CdrDataService
         }
 
         $profiles = $this->applyPickupHistory($profiles, (string) $cdr->domain_uuid);
-        $summary = $this->handleCallFlowSteps($profiles)
+        $steps = $this->handleCallFlowSteps($profiles);
+        $summary = $this->addVoicemailSteps($steps, (string) $cdr->domain_uuid)
             ->map(fn ($row) => $this->buildSummaryItem($row))
             ->sortBy(fn ($row) => $row['profile_created_time'] ?: PHP_INT_MAX)
             ->values()
@@ -850,11 +853,83 @@ class CdrDataService
             $profile['_queue_result'] = $cdr->cc_result;
             $profile['_queue_reason'] = $cdr->cc_result_reason;
             $profile['_voicemail_message'] = $this->toBool($cdr->voicemail_message);
+            $profile['_lookup_voicemail'] = ($cdr->getAttributes()['status'] ?? null) === 'voicemail' || $profile['_voicemail_message'] === true;
             if ($related) {
                 $profile['times']['call_disposition'] = $cdr->call_disposition;
             }
             return $profile;
         });
+    }
+
+    private function addVoicemailSteps(Collection $profiles, string $domainUuid): Collection
+    {
+        $events = $profiles->whereNotNull('voicemail_handoff')->pluck('voicemail_handoff', '_cdr_uuid');
+        $older = $profiles->where('_lookup_voicemail', true)->pluck('_cdr_uuid')->unique()->diff($events->keys());
+        if ($older->isNotEmpty()) {
+            // Older imports only have the executed application log in the retained raw CDR.
+            // Keep that payload out of the response and off the ordinary call-detail path.
+            $records = DB::table('v_xml_cdr')->where('domain_uuid', $domainUuid)
+                ->whereIn('xml_cdr_uuid', $older)->select(['xml_cdr_uuid', 'json', 'xml'])->cursor();
+            foreach ($records as $record) {
+                $details = json_decode((string) $record->json, true);
+                if (!is_array($details) && $record->xml) {
+                    $xml = simplexml_load_string($record->xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+                    $details = $xml === false ? null : json_decode(json_encode($xml), true);
+                }
+                $event = CdrVoicemailHandoff::fromDetails(is_array($details) ? $details : []);
+                if ($event !== null) {
+                    $events->put($record->xml_cdr_uuid, $event);
+                }
+            }
+        }
+        if ($events->isEmpty()) {
+            return $profiles;
+        }
+
+        foreach ($events as $channel => $event) {
+            $at = $event['at'];
+            $matches = $profiles->filter(fn ($row) => $row['_cdr_uuid'] === $channel
+                && $row['times']['profile_created_time'] > 0 && $row['times']['profile_created_time'] <= $at
+                && $at < $row['times']['profile_end_time']);
+            if ($matches->count() !== 1) {
+                continue;
+            }
+            $index = $matches->keys()->first();
+            $row = $matches->first();
+            $mailbox = $event['mailbox'];
+            if ($row['caller_profile']['destination_number'] === '*99'.$mailbox) {
+                // A direct-to-mailbox transfer already has its own timeline step.
+                $row['caller_profile']['callee_id_number'] = $row['caller_profile']['destination_number'];
+                $row['_voicemail_seconds'] = $event['message_seconds'];
+                $profiles->put($index, $row);
+                continue;
+            }
+
+            $times = $row['times'];
+            $row['times']['profile_end_time'] = $at;
+            if ($times['answered_time'] >= $at) {
+                $row['times']['answered_time'] = 0;
+            }
+            $bridge = $event['unanswered_bridge_at'];
+            $row['times']['call_disposition'] = null;
+            if ($bridge !== null && $bridge >= $times['profile_created_time'] && $bridge <= $at
+                && $times['bridged_time'] < $times['profile_created_time']) {
+                $row['times']['bridged_time'] = 0;
+                $row['times']['call_disposition'] = __('No Answer');
+            }
+            $row['times']['hangup_time'] = 0;
+            $voicemail = [
+                'caller_profile' => ['destination_number' => $mailbox, 'context' => $row['caller_profile']['context']],
+                'times' => ['profile_created_time' => $at, 'profile_end_time' => $times['profile_end_time'],
+                    'answered_time' => $times['answered_time'] >= $at && $times['answered_time'] <= $times['profile_end_time']
+                        ? $times['answered_time'] : 0,
+                    'hangup_time' => $times['hangup_time'], 'call_disposition' => $times['call_disposition'] ?? null],
+                '_cdr_uuid' => $channel, '_direction' => $row['_direction'], '_voicemail_step' => true,
+                '_voicemail_message' => $row['_voicemail_message'], '_voicemail_seconds' => $event['message_seconds'],
+            ];
+            $profiles->splice($index, 1, [$row, $voicemail]);
+        }
+        return $profiles;
     }
 
     protected function enrichCallFlowSummary(Collection $rows, string $domainUuid): Collection
@@ -1178,7 +1253,7 @@ class CdrDataService
             'duration_seconds' => $duration,
             'duration_formatted' => $formatted,
             'call_disposition' => $row['times']['call_disposition'] ?? null,
-            '_saved_type' => $application['type'] ?? null,
+            '_saved_type' => !empty($row['_voicemail_step']) ? 'voicemail' : ($application['type'] ?? null),
             '_saved_uuid' => $application['uuid'] ?? null,
             '_cdr_uuid' => $row['_cdr_uuid'] ?? null,
             '_direction' => $row['_direction'] ?? null,
@@ -1186,6 +1261,7 @@ class CdrDataService
             '_queue_result' => $row['_queue_result'] ?? null,
             '_queue_reason' => $row['_queue_reason'] ?? null,
             '_voicemail_message' => $row['_voicemail_message'] ?? null,
+            '_voicemail_seconds' => $row['_voicemail_seconds'] ?? null,
             '_pickup' => $row['_pickup'] ?? null,
             '_ringing' => $row['_ringing'] ?? false,
         ];
@@ -1193,7 +1269,8 @@ class CdrDataService
 
     private function formatTime($time)
     {
-        return is_numeric($time) ? max(0, (int) round($time / 1000000)) : 0;
+        // CDR start/answer/end epochs use whole seconds truncated by FreeSWITCH.
+        return is_numeric($time) ? max(0, intdiv((int) $time, 1000000)) : 0;
     }
 
     /**

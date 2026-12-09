@@ -2,21 +2,19 @@
 
 namespace App\Console\Commands\Updates;
 
+use App\Services\DialplanTemplateCatalog;
 use App\Models\FusionCache;
 use App\Models\DialplanDetails;
 use App\Models\Dialplans;
 use App\Services\DialplanService;
 use App\Services\FreeswitchEslService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class Update200
 {
     public const APP_UUID = '82965d63-a03e-4e93-962c-364b68da080a';
     private const DIALPLAN_UUID = '63c6af95-d042-442f-87ea-e31e83480666';
-    public const TEMPLATE_PATH = 'app/dialplans/resources/switch/conf/dialplan/009_agent_call_track.xml';
 
     public function getSupervisorProgramsToRestart(): array
     {
@@ -30,7 +28,7 @@ class Update200
             \App\Models\MenuItem::query()
                 ->where('menu_item_link', '/app/streams/streams.php')
                 ->update(['menu_item_link' => '/streams']);
-            $this->ensureTemplate();
+            app(DialplanTemplateCatalog::class)->copyToLegacy(['009_agent_call_track.xml'], onlyMissing: true);
             $this->installDialplan();
             if (! FusionCache::clearPattern('directory:*')) {
                 throw new \RuntimeException('Directory cache invalidation failed.');
@@ -43,36 +41,6 @@ class Update200
         } catch (Throwable $exception) {
             echo 'Agent call tracking update failed: '.$exception->getMessage()."\n";
             return false;
-        }
-    }
-
-    protected function ensureTemplate(): void
-    {
-        $target = public_path(self::TEMPLATE_PATH);
-        // Fresh installs ship this file in the separate public repository.
-        // Existing servers fetch it like the other dialplan template updates.
-        $contents = File::exists($target) ? File::get($target) : Http::connectTimeout(10)
-            ->timeout(30)
-            ->get('https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/'.self::TEMPLATE_PATH)
-            ->throw()
-            ->body();
-
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $xml = simplexml_load_string($contents, \SimpleXMLElement::class, LIBXML_NONET);
-            if ($xml === false || $xml->getName() !== 'extension'
-                || (string) $xml['app_uuid'] !== self::APP_UUID) {
-                throw new \RuntimeException('Invalid agent call tracking dialplan template.');
-            }
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-
-        if (! File::exists($target)) {
-            File::ensureDirectoryExists(dirname($target));
-            File::replace($target, $contents);
-            echo "Installed the agent call tracking dialplan template.\n";
         }
     }
 

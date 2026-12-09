@@ -145,8 +145,8 @@ if (!function_exists('getFusionPBXPreviousURL')) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "ring_group_edit.php")) . "ring_groups.php";
         } elseif (str_contains($previous_url, '/app/devices/')) {
             $url = url('/devices');
-        } elseif (strpos($previous_url, "dialplan_edit.php")) {
-            $url = substr($previous_url, 0, strpos(url()->previous(), "dialplan_edit.php")) . "dialplans.php";
+        } elseif (str_contains($previous_url, '/app/dialplans/')) {
+            $url = url('/dialplans');
         } elseif (strpos($previous_url, "ivr_menu_edit.php")) {
             $url = substr($previous_url, 0, strpos(url()->previous(), "ivr_menu_edit.php")) . "ivr_menus.php";
         } elseif (str_contains($previous_url, '/app/voicemails/')) {

@@ -165,6 +165,9 @@ class CdrTimelineEnricher
                 $key = $row['_cdr_uuid'] ?? '';
                 $row['voicemail_message'] = $key !== '' && $voicemailCounts[$key] === 1
                     ? ($row['_voicemail_message'] ?? null) : null;
+                if ($row['voicemail_message'] === true && isset($row['_voicemail_seconds'])) {
+                    $row['voicemail_message_seconds'] = $row['_voicemail_seconds'];
+                }
             }
             foreach (array_keys($row) as $key) {
                 if (str_starts_with($key, '_')) {

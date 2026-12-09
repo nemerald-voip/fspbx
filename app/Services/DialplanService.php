@@ -94,7 +94,7 @@ class DialplanService
     public function copy(Dialplans $dialplan): Dialplans
     {
         return DB::transaction(function () use ($dialplan) {
-            $copy = $dialplan->replicate();
+            $copy = $dialplan->replicate(['template_signature']);
             $copy->dialplan_uuid = (string) Str::uuid();
             $copy->dialplan_name = $this->copyName($dialplan->dialplan_name);
             $copy->dialplan_description = trim((string) $dialplan->dialplan_description . ' (copy)') ?: null;

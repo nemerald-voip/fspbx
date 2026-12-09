@@ -18,6 +18,7 @@ use App\Http\Requests\StoreDomainRequest;
 use App\Http\Requests\SwitchDomainRequest;
 use App\Http\Requests\UpdateDomainRequest;
 use App\Services\SipRegistrationSummaryService;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Throwable;
 
 class DomainController extends Controller
@@ -344,6 +345,9 @@ class DomainController extends Controller
             ], 201);
         } catch (\Exception $e) {
             DB::rollBack();
+            if ($e instanceof ServiceUnavailableHttpException) {
+                throw $e;
+            }
             logger('DomainController@store error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
             return response()->json([
                 'success' => false,

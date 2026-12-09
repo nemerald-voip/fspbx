@@ -76,6 +76,7 @@ class DialplanController extends Controller
                 'update' => userCheckPermission('dialplan_edit'),
                 'destroy' => userCheckPermission('dialplan_delete'),
                 'view_global' => userCheckPermission('dialplan_all'),
+                'manage_templates' => isSuperAdmin(),
                 'domain' => userCheckPermission('dialplan_domain'),
                 'context' => userCheckPermission('dialplan_context'),
                 'outbound_route_pin_numbers' => userCheckPermission('outbound_route_pin_numbers'),

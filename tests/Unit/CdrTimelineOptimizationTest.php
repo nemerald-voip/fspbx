@@ -55,6 +55,8 @@ class CdrTimelineOptimizationTest extends TestCase
                 $table->integer($field)->nullable();
             }
             $table->text('call_flow')->nullable();
+            $table->text('json')->nullable();
+            $table->text('xml')->nullable();
             $table->dateTime('start_stamp')->nullable();
         });
         Schema::create('v_extensions', function (Blueprint $table) {
@@ -373,6 +375,111 @@ class CdrTimelineOptimizationTest extends TestCase
             'network disconnect' => [['cc_cancel_reason' => 'BREAK_OUT', 'hangup_cause' => 'NETWORK_OUT_OF_ORDER'], 'Other queue outcome', 'Missing or unclassified queue outcome'],
             'unverified answer' => [['cc_cause' => 'answered'], 'Other queue outcome', 'Unverified queue answer'],
         ];
+    }
+
+    public function test_unanswered_extension_and_voicemail_split_at_the_executed_handoff_for_new_and_historical_calls(): void
+    {
+        require_once dirname(__DIR__, 2).'/app/Console/Daemons/cdr_import.php';
+        $profile = $this->profile('100', 1000, 1070);
+        $profile['times']['profile_created_time'] += 400000;
+        $profile['times']['answered_time'] = 1025023000;
+        $profile['times']['profile_end_time'] += 780000;
+        $details = $this->voicemailDetails();
+        $details['callflow'] = $profile;
+        $details['variables']['end_uepoch'] = $profile['times']['profile_end_time'];
+        $cdr = $this->cdr([$profile], ['status' => 'voicemail', 'voicemail_message' => true,
+            'answer_epoch' => 1025, 'end_epoch' => 1070, 'duration' => 70]);
+        DB::table('v_xml_cdr')->insert($cdr->getAttributes() + ['json' => json_encode($details)]);
+        $service = new CdrDataService();
+        $steps = $service->buildCallFlowSummary($cdr);
+        $this->assertSame(['extension', 'voicemail'], $steps->pluck('dialplan_app_type')->all());
+        $this->assertSame(['00:00', '00:25'], $steps->pluck('time_line')->all());
+        $this->assertSame([25, 45], $steps->pluck('duration_seconds')->all());
+        $this->assertSame('No Answer', $steps[0]['call_disposition']);
+        $this->assertSame(0, $steps[0]['answered_time']);
+        $this->assertNotEmpty($steps[1]['answered_time']);
+        $this->assertSame('100', $steps[1]['dialplan_name']);
+        $this->assertTrue($steps[1]['voicemail_message']);
+        $this->assertSame(32, $steps[1]['voicemail_message_seconds']);
+        $this->assertSame(32, $service->buildApiCallFlowData($cdr)[1]->voicemail_message_seconds);
+
+        // A new import keeps the handoff even if full CDR storage is disabled.
+        $import = (new \ReflectionClass(\cdr_import::class))->newInstanceWithoutConstructor();
+        $import->call_details = $details;
+        $cdr->call_flow = json_encode($import->call_flow());
+        DB::table('v_xml_cdr')->delete();
+        $this->assertSame($steps->all(), $service->buildCallFlowSummary($cdr)->all());
+    }
+
+    public function test_a_transfer_to_an_explicit_mailbox_keeps_its_original_answer_and_one_mailbox_step(): void
+    {
+        $answered = $this->profile('100', 1000, 1020);
+        $answered['times']['bridged_time'] = 1003000000;
+        $direct = $this->profile('*99200', 1020, 1040);
+        $direct['caller_profile']['callee_id_number'] = '200';
+        $cdr = $this->cdr([$answered, $direct], ['status' => 'voicemail', 'voicemail_message' => false]);
+        $xml = '<cdr><variables><voicemail_action>save</voicemail_action><voicemail_answer_stamp>set</voicemail_answer_stamp>'
+            .'<voicemail_id>200</voicemail_id></variables><app_log><application app_name="lua" app_data="app.lua%20voicemail" '
+            .'app_stamp="1020020000"/></app_log></cdr>';
+        DB::table('v_xml_cdr')->insert($cdr->getAttributes() + ['xml' => $xml]);
+        $steps = (new CdrDataService())->buildCallFlowSummary($cdr);
+        $this->assertSame(['extension', 'voicemail'], $steps->pluck('dialplan_app_type')->all());
+        $this->assertSame(['00:00', '00:20'], $steps->pluck('time_line')->all());
+        $this->assertNotEmpty($steps[0]['bridged_time']);
+        $this->assertSame('200', $steps[1]['dialplan_name']);
+        $this->assertFalse($steps[1]['voicemail_message']);
+        $this->assertArrayNotHasKey('voicemail_message_seconds', $steps[1]);
+    }
+
+    public function test_voicemail_requires_an_unambiguous_executed_deposit_in_its_own_profile(): void
+    {
+        $cdr = $this->cdr([$this->profile('100', 1000, 1070)], ['status' => 'voicemail', 'voicemail_message' => true]);
+        DB::table('v_xml_cdr')->insert($cdr->getAttributes());
+        $details = $this->voicemailDetails();
+        $ambiguous = $details;
+        $ambiguous['app_log']['application'][] = $details['app_log']['application'][1];
+        $checkMessages = $details;
+        $checkMessages['variables']['voicemail_action'] = 'check';
+        $outsideProfile = $details;
+        $outsideProfile['app_log']['application'][1]['@attributes']['app_stamp'] = '999000000';
+        foreach ([[], $ambiguous, $checkMessages, $outsideProfile] as $raw) {
+            DB::table('v_xml_cdr')->update(['json' => json_encode($raw)]);
+            $steps = (new CdrDataService())->buildCallFlowSummary($cdr);
+            $this->assertSame(['extension'], $steps->pluck('dialplan_app_type')->all());
+        }
+    }
+
+    public function test_a_related_channel_handoff_preserves_the_parent_answer_and_uses_the_recorded_mailbox(): void
+    {
+        $answered = $this->profile('100', 1000, 1010);
+        $answered['times']['bridged_time'] = 1001000000;
+        $parent = $this->cdr([$answered]);
+        $child = $this->cdr([$this->profile('200', 1010, 1070)], [
+            'xml_cdr_uuid' => self::ATTEMPT, 'originating_leg_uuid' => $parent->getKey(),
+            'start_epoch' => 1010, 'status' => 'voicemail', 'voicemail_message' => true,
+        ]);
+        $details = $this->voicemailDetails();
+        $details['variables']['voicemail_id'] = '300';
+        $details['app_log']['application'][0]['@attributes']['app_stamp'] = '1010100000';
+        DB::table('v_xml_cdr')->insert($child->getAttributes() + ['json' => json_encode($details)]);
+
+        $steps = (new CdrDataService())->buildCallFlowSummary($parent);
+        $this->assertSame(['100', '200', '300'], $steps->pluck('destination_number')->all());
+        $this->assertSame(['00:00', '00:10', '00:25'], $steps->pluck('time_line')->all());
+        $this->assertNotEmpty($steps[0]['bridged_time']);
+        $this->assertNull($steps[0]['call_disposition']);
+        $this->assertSame('No Answer', $steps[1]['call_disposition']);
+        $this->assertSame(32, $steps[2]['voicemail_message_seconds']);
+    }
+
+    private function voicemailDetails(): array
+    {
+        return ['variables' => ['voicemail_id' => '100', 'voicemail_action' => 'save', 'voicemail_answer_stamp' => 'set',
+            'voicemail_message_seconds' => '32', 'last_bridge_hangup_cause' => 'NO_ANSWER'],
+            'app_log' => ['application' => [
+                ['@attributes' => ['app_name' => 'bridge', 'app_stamp' => '1000472000']],
+                ['@attributes' => ['app_name' => 'lua', 'app_data' => 'app.lua voicemail', 'app_stamp' => '1025020000']],
+            ]]];
     }
 
     public function test_voicemail_steps_use_their_own_channel_evidence_and_keep_unknowns(): void

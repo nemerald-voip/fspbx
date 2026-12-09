@@ -37,7 +37,7 @@ WEB_KEY = "etc/nginx/ssl/private/privkey.pem"
 ASSETS = ("storage/app/frontend", "storage/app/public/frontend", "storage/app/public/vite")
 DB_CONNECTION_KEYS = {"DB_CONNECTION", "DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME",
                       "DB_PASSWORD", "DATABASE_URL"}
-PBX_SERVICES = ("nginx.service", "freeswitch.service", "event_guard.service", "supervisor.service", "cron.service")
+PBX_SERVICES = ("nginx.service", "freeswitch.service", "fspbx-sip-firewall.service", "supervisor.service", "cron.service")
 DB_NAME = "fusionpbx"
 BEFORE = "fspbx_before_restore"
 
@@ -379,7 +379,7 @@ def repair_environment(source, manifest):
 
 def installed_pbx_services():
     result = run(["systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager", "--full",
-                  "php*-fpm.service", *PBX_SERVICES], stdout=subprocess.PIPE, text=True)
+                  "php*-fpm.service", "event_guard.service", *PBX_SERVICES], stdout=subprocess.PIPE, text=True)
     installed = set()
     for line in result.stdout.splitlines():
         if line.strip():
@@ -390,6 +390,8 @@ def installed_pbx_services():
                 installed.add(unit)
     php_fpm = sorted(unit for unit in installed if unit.startswith("php") and unit.endswith("-fpm.service"))
     services = php_fpm + [unit for unit in PBX_SERVICES if unit in installed]
+    if "fspbx-sip-firewall.service" not in installed and "event_guard.service" in installed:
+        services.append("event_guard.service")
     if not services:
         raise ValueError("No startable FS PBX service units found on the replacement.")
     return services

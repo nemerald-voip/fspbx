@@ -42,6 +42,7 @@ use App\Http\Controllers\DeviceKeyTemplateController;
 use App\Http\Controllers\DeviceProfileController;
 use App\Http\Controllers\PhonebookManagerController;
 use App\Http\Controllers\DialplanController;
+use App\Http\Controllers\DialplanTemplateController;
 use App\Http\Controllers\DefaultSettingsController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\ActivityLogController;
@@ -182,6 +183,12 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
 
     // AI Agent logs
     Route::get('/ai-agent-logs', [AiAgentLogsController::class, 'index'])->name('ai-agent-logs.index');
+
+    // Dialplan templates
+    Route::get('/dialplan-templates/data', [DialplanTemplateController::class, 'data'])->name('dialplan-templates.data');
+    Route::post('/dialplan-templates', [DialplanTemplateController::class, 'store'])->name('dialplan-templates.store');
+    Route::put('/dialplan-templates/{template}', [DialplanTemplateController::class, 'update'])->whereUuid('template')->name('dialplan-templates.update');
+    Route::delete('/dialplan-templates/{template}', [DialplanTemplateController::class, 'destroy'])->whereUuid('template')->name('dialplan-templates.destroy');
 
     // Email templates
     Route::get('/email-templates/data', [EmailTemplateController::class, 'getData'])->name('email-templates.data');

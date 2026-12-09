@@ -7,20 +7,13 @@ use App\Models\Menu;
 use App\Models\MenuItem;
 use App\Models\MenuItemGroup;
 use App\Models\MenuLanguage;
+use App\Services\DialplanTemplateCatalog;
 use Illuminate\Support\Str;
 use Throwable;
 
 class Update192
 {
     private const VERSION = '1.9.2';
-    private const DIALPLAN_TEMPLATE_DIR = 'public/app/dialplans/resources/switch/conf/dialplan';
-
-    private const DIALPLAN_TEMPLATE_FILES = [
-        'public/app/dialplans/resources/switch/conf/dialplan/100_e911_peerless.xml',
-        'public/app/dialplans/resources/switch/conf/dialplan/100_e911_synch.xml',
-        'public/app/dialplans/resources/switch/conf/dialplan/100_e911_thinq.xml',
-    ];
-
     private const LOG_VIEWER_MENU_LINKS = [
         '/logs?tab=freeswitch_logs',
         '/app/log_viewer/log_viewer.php',
@@ -29,9 +22,11 @@ class Update192
     public function apply(): bool
     {
         try {
-            $removed = $this->removeLegacyE911DialplanTemplates();
-            echo "Removed {$removed} legacy E911 dialplan template file(s).\n";
-
+            app(DialplanTemplateCatalog::class)->removeFromLegacy([
+                '100_e911_peerless.xml',
+                '100_e911_synch.xml',
+                '100_e911_thinq.xml',
+            ]);
             $this->removeLogViewerMenuItemsFromAllMenus();
             $this->removeHomeMenuFromFspbxMenu();
 
@@ -60,77 +55,6 @@ class Update192
 
             return false;
         }
-    }
-
-    private function removeLegacyE911DialplanTemplates(): int
-    {
-        $removed = 0;
-
-        $this->ensureDialplanTemplateDirectoryIsWritable();
-
-        foreach (self::DIALPLAN_TEMPLATE_FILES as $relativePath) {
-            $path = base_path($relativePath);
-
-            if (! file_exists($path)) {
-                continue;
-            }
-
-            if (! is_file($path)) {
-                throw new \RuntimeException($path . ' exists but is not a file.');
-            }
-
-            $this->ensureLegacyE911TemplateIsWritable($path);
-
-            if (! @unlink($path)) {
-                throw new \RuntimeException(
-                    'Unable to remove ' . $path . '. Check ownership and write permissions on its containing directory.'
-                );
-            }
-
-            $removed++;
-        }
-
-        return $removed;
-    }
-
-    private function ensureDialplanTemplateDirectoryIsWritable(): void
-    {
-        $directory = base_path(self::DIALPLAN_TEMPLATE_DIR);
-
-        if (! is_dir($directory)) {
-            throw new \RuntimeException($directory . ' does not exist or is not a directory.');
-        }
-
-        if (! is_writable($directory) && ! $this->isRunningAsRoot()) {
-            throw new \RuntimeException(
-                $directory . ' is not writable. Update ' . self::VERSION . ' must be run with sudo to fix ownership. '
-                . ' Run: sudo php artisan app:update'
-            );
-        }
-
-        @chown($directory, 'www-data');
-        @chgrp($directory, 'www-data');
-        @chmod($directory, 0775);
-        clearstatcache(true, $directory);
-
-        if (! is_writable($directory)) {
-            throw new \RuntimeException(
-                'Unable to make ' . $directory . ' writable after setting ownership and permissions.'
-            );
-        }
-    }
-
-    private function isRunningAsRoot(): bool
-    {
-        return function_exists('posix_geteuid') && posix_geteuid() === 0;
-    }
-
-    private function ensureLegacyE911TemplateIsWritable(string $path): void
-    {
-        @chown($path, 'www-data');
-        @chgrp($path, 'www-data');
-        @chmod($path, 0664);
-        clearstatcache(true, $path);
     }
 
     private function removeLogViewerMenuItemsFromAllMenus(): void

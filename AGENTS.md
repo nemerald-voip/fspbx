@@ -253,7 +253,7 @@ This repo is a Laravel, Vue/Inertia, VueForm, and FreeSWITCH application. Before
 - Enabling a new Lua startup service requires a complete, administrator-controlled FreeSWITCH restart. Updates may patch `lua.conf.xml`, but must not start the script with `luarun`, reload `mod_lua`, or restart FreeSWITCH automatically; print the manual restart command instead.
 - Put future-install FreeSWITCH autoload configuration in `resources/autoload_configs` and the rest of the base configuration in `resources/freeswitch_conf`.
 - Existing-install FreeSWITCH config usually needs to be written or patched under `/etc/freeswitch/...` from an update class.
-- Dialplan templates live under `public/app/dialplans/resources/switch/conf/dialplan`.
+- Shipped dialplan XML lives in `resources/dialplans/templates`. Tenant provisioning reads the database catalog. Import legacy custom XML only when the entire catalog is empty. A server that receives an existing catalog skips all its local legacy files.
 - In dialplan XML, use the script's actual path relative to the FreeSWITCH scripts directory. For example, the existing Call Block script is `lua/call_block.lua`.
 
 ## Call Block Runtime
