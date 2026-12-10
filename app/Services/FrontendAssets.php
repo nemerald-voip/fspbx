@@ -26,6 +26,12 @@ class FrontendAssets
         return $this->state()['core']['directory'] ?? 'storage/vite';
     }
 
+    public function holidayCalendarDirectory(): string
+    {
+        $calendar = $this->state()['holiday_calendar'] ?? null;
+        return $calendar ? $this->absoluteDirectory($calendar).'/assets/holidays' : $this->root.'/storage/app/holidays';
+    }
+
     public function browserConfiguration(array $enabledModules): array
     {
         $state = $this->state();
@@ -62,6 +68,8 @@ class FrontendAssets
         $paths = $module ? ['module.json', 'Resources/assets'] : [
             'package.json', 'package-lock.json', 'vite.config.js', 'tailwind.config.js', 'postcss.config.js',
             'config/version.php', 'build', 'resources/js', 'resources/scss', 'resources/lang',
+            '.github/scripts/holidays/generate.py', '.github/scripts/holidays/requirements.txt', '.github/scripts/holidays/aliases.json',
+            '.github/scripts/holidays/resolve.py',
         ];
         $files = [];
         foreach ($paths as $path) {
@@ -110,6 +118,17 @@ class FrontendAssets
         if (count($actual) > 10000 || $size > 268435456) throw new RuntimeException('Frontend package is too large.');
         $references = $meta['css'];
         if ($meta['kind'] === 'core') {
+            if ($meta['origin'] === 'release' && isset($meta['sources']['.github/scripts/holidays/generate.py'])) {
+                $catalog = $this->json($directory.'/assets/holidays/manifest.json');
+                if (empty($catalog['files']) || !is_array($catalog['files'])) {
+                    throw new RuntimeException('The release holiday calendar has no country files.');
+                }
+                foreach ($catalog['files'] as $country => $checksum) {
+                    if (!is_string($checksum) || ($meta['files']['assets/holidays/'.$country.'.json'] ?? null) !== $checksum) {
+                        throw new RuntimeException('The release holiday calendar is incomplete for '.$country.'.');
+                    }
+                }
+            }
             if (!is_array($meta['imports'] ?? null) || !$meta['imports']) throw new RuntimeException('Shared frontend runtime is missing.');
             $manifest = $this->json($directory.'/manifest.json');
             foreach (['resources/js/vue.js', 'resources/scss/tailwind.css'] as $entry) {
@@ -189,7 +208,7 @@ class FrontendAssets
                 }
             }
         }
-        return $this->activate($packages, true);
+        return $this->activate($packages, $previous);
     }
 
     public function activatePrepared(): array
@@ -262,7 +281,7 @@ class FrontendAssets
         return ['directory' => $relative, 'metadata' => $meta];
     }
 
-    private function activate(array $packages, bool $replace = false): array
+    private function activate(array $packages, ?array $restoredState = null): array
     {
         $directory = $this->root.'/storage/app/frontend';
         $this->mkdir($directory);
@@ -270,10 +289,20 @@ class FrontendAssets
         if ($lock) $this->inheritOwnership($directory.'/publish.lock');
         if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('Unable to lock frontend publication.');
         try {
-            $state = $replace ? ['core' => null, 'modules' => []] : $this->state();
+            $state = $restoredState ?? $this->state();
             foreach ($packages as $package) {
-                if ($package['metadata']['kind'] === 'core') $state['core'] = $package;
-                else $state['modules'][$package['metadata']['name']] = $package;
+                if ($package['metadata']['kind'] === 'module') {
+                    $state['modules'][$package['metadata']['name']] = $package;
+                    continue;
+                }
+                $state['core'] = $package;
+                // A local UI rebuild keeps the last installed release's Business Hours calendar.
+                if ($package['metadata']['origin'] === 'release') {
+                    unset($state['holiday_calendar']);
+                    if (isset($package['metadata']['files']['assets/holidays/manifest.json'])) {
+                        $state['holiday_calendar'] = ['directory' => $package['directory']];
+                    }
+                }
             }
             $candidateCore = $state['core'] ?? $this->prepared();
             if (!$candidateCore) throw new RuntimeException('Install core frontend assets first.');

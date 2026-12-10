@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Http\Controllers\CdrsController;
 use App\Models\CDR;
 use App\Services\CdrDataService;
 use App\Services\PhoneNumberService;
@@ -10,6 +11,7 @@ use Illuminate\Database\Capsule\Manager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Session\{ArraySessionHandler, Store};
 use Illuminate\Support\Facades\{DB, Facade, Schema};
 use Illuminate\Translation\{ArrayLoader, Translator};
@@ -129,9 +131,41 @@ class CdrTimelineOptimizationTest extends TestCase
         DB::table('v_xml_cdr')->insert($child->getAttributes());
         DB::table('v_xml_cdr')->insert(array_replace($child->getAttributes(), ['xml_cdr_uuid' => self::OTHER_DOMAIN, 'domain_uuid' => self::OTHER_DOMAIN]));
         DB::table('v_xml_cdr')->insert(array_replace($child->getAttributes(), ['xml_cdr_uuid' => self::DOMAIN, 'start_epoch' => 10000]));
-        $steps = (new CdrDataService())->buildCallFlowSummary($root);
+        $timeline = (new CdrDataService())->buildCallTimeline($root);
+        $this->assertSame([], $timeline['timing'], 'A related leg ending with the parent must not extend its duration.');
+        $steps = $timeline['steps'];
         $this->assertSame(['9400', '100', '101'], $steps->pluck('destination_number')->all());
         $this->assertSame([10, 5, 5], $steps->pluck('duration_seconds')->all());
+    }
+
+    public function test_call_details_include_park_and_retrieval_after_the_original_leg_ends(): void
+    {
+        $extension = $this->profile('101', 1000, 1015);
+        $extension['times']['bridged_time'] = 1003000000;
+        $root = $this->cdr([$extension], [
+            'direction' => 'local', 'answer_epoch' => 1003, 'end_epoch' => 1015,
+            'duration' => 15, 'billsec' => 12, 'sip_hangup_disposition' => 'send_bye',
+        ]);
+        $related = $this->cdr([$extension, $this->profile('park+*5901', 1015, 1034), $this->profile('100', 1034, 1049)], [
+            'xml_cdr_uuid' => self::ATTEMPT, 'originating_leg_uuid' => $root->getKey(), 'answer_epoch' => 1003,
+            'end_epoch' => 1049, 'duration' => 49, 'billsec' => 46, 'sip_hangup_disposition' => 'recv_bye',
+            'hangup_cause' => 'NORMAL_CLEARING', 'hangup_cause_q850' => '16',
+        ]);
+        DB::table('v_xml_cdr')->insert($root->getAttributes());
+        DB::table('v_xml_cdr')->insert($related->getAttributes());
+
+        session()->put('domain_uuid', self::DOMAIN);
+        app()->instance('request', Request::create('/call-detail-records/item-options', 'POST', ['item_uuid' => $root->getKey()]));
+        $item = (new CdrsController(new CdrDataService()))->getItemOptions()['item'];
+
+        $this->assertSame(['00:00', '00:00', '00:15', '00:34'], $item->call_flow->pluck('time_line')->all());
+        $this->assertSame(49, $item->duration);
+        $this->assertSame(1049, $item->end_epoch);
+        $this->assertSame(1003, $item->answer_epoch);
+        $this->assertSame(46, $item->billsec);
+        $this->assertSame('NORMAL_CLEARING', $item->hangup_cause);
+        $this->assertNull($item->call_disposition);
+        $this->assertSame(15, CDR::whereKey($root->getKey())->value('duration'));
     }
 
     public function test_external_outbound_identity_survives_missing_configuration_without_type_queries(): void
@@ -379,7 +413,6 @@ class CdrTimelineOptimizationTest extends TestCase
 
     public function test_unanswered_extension_and_voicemail_split_at_the_executed_handoff_for_new_and_historical_calls(): void
     {
-        require_once dirname(__DIR__, 2).'/app/Console/Daemons/cdr_import.php';
         $profile = $this->profile('100', 1000, 1070);
         $profile['times']['profile_created_time'] += 400000;
         $profile['times']['answered_time'] = 1025023000;
@@ -404,9 +437,7 @@ class CdrTimelineOptimizationTest extends TestCase
         $this->assertSame(32, $service->buildApiCallFlowData($cdr)[1]->voicemail_message_seconds);
 
         // A new import keeps the handoff even if full CDR storage is disabled.
-        $import = (new \ReflectionClass(\cdr_import::class))->newInstanceWithoutConstructor();
-        $import->call_details = $details;
-        $cdr->call_flow = json_encode($import->call_flow());
+        $cdr->call_flow = json_encode(\App\Services\Cdr\CdrDocument::callFlow($details));
         DB::table('v_xml_cdr')->delete();
         $this->assertSame($steps->all(), $service->buildCallFlowSummary($cdr)->all());
     }

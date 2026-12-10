@@ -22,6 +22,7 @@ class BusinessHourHoliday extends Model
     protected $fillable = [
         'business_hour_uuid',
         'holiday_type',
+        'calendar',
         'description',
         'start_date',
         'end_date',
@@ -38,6 +39,7 @@ class BusinessHourHoliday extends Model
     ];
 
     protected $casts = [
+        'calendar' => 'array',
         'start_date' => 'date:Y-m-d',
         'end_date'   => 'date:Y-m-d',
         'start_time' => 'datetime:H:i',
@@ -86,6 +88,10 @@ class BusinessHourHoliday extends Model
     public function getHumanDateAttribute(): string
     {
         switch ($this->holiday_type) {
+            case 'public_holiday_calendar':
+                return $this->calendar['mode'] === 'all'
+                    ? __('All public holidays')
+                    : implode(', ', $this->calendar['holidays']);
             case 'us_holiday':
             case 'ca_holiday':
             case 'uk_holiday':
@@ -137,31 +143,22 @@ class BusinessHourHoliday extends Model
                     7 => 'Saturday',
                 ];
                 $monthName = $this->mon
-                    ? Carbon::create()->month($this->mon)->format('F')
+                    ? Carbon::create()->month((int) $this->mon)->format('F')
                     : null;
 
-                // 1) Week-of-year (1–53)
+                // Week-of-year (1–53)
                 if ($this->week !== null) {
                     $recurrence = $this->ordinal($this->week) . ' week of every year';
                 }
-                // 2) Day-of-month + weekday **every** month
-                elseif ($this->mday !== null && $this->wday !== null && $this->mon === null) {
-                    $recurrence = $this->ordinal($this->mday)
-                        . ' day of every month on '
-                        . $days[$this->wday];
-                }
-                // 3) Exact date each year (month + day, with optional weekday)
-                elseif ($this->mon !== null && $this->mday !== null) {
-                    $recurrence = "{$this->ordinal($this->mday)} day of {$monthName} of every year";
+                // Day or range within a month, optionally restricted to a weekday
+                elseif ($this->mday !== null) {
+                    $period = $monthName === null ? 'every month' : "{$monthName} of every year";
+                    $recurrence = $this->formatDayOfMonth($this->mday) . " of {$period}";
                     if (isset($days[$this->wday])) {
                         $recurrence .= " on {$days[$this->wday]}";
                     }
                 }
-                // 4) Day-of-month every month
-                elseif ($this->mday !== null) {
-                    $recurrence = $this->ordinal($this->mday) . ' day of every month';
-                }
-                // 5) Nth (or Last) weekday [in month or in a specific month]
+                // Nth (or Last) weekday [in month or in a specific month]
                 elseif ($this->mweek !== null && isset($days[$this->wday])) {
                     $prefix  = (int) $this->mweek === 6
                         ? 'Last'
@@ -173,7 +170,7 @@ class BusinessHourHoliday extends Model
                         $recurrence = "{$prefix} {$weekday} of every month";
                     }
                 }
-                // 6) Every <weekday> [in month or every month]
+                // Every <weekday> [in month or every month]
                 elseif (isset($days[$this->wday])) {
                     $weekday = $days[$this->wday];
                     if ($this->mon !== null) {
@@ -182,11 +179,11 @@ class BusinessHourHoliday extends Model
                         $recurrence = "{$weekday} of every month";
                     }
                 }
-                // 7) Month only (e.g. “Every May”)
+                // Month only (e.g. “Every May”)
                 elseif ($this->mon !== null) {
                     $recurrence = "Every {$monthName}";
                 }
-                // 8) Fallback to description
+                // Fallback to description
                 else {
                     $recurrence = (string) $this->description;
                 }
@@ -209,6 +206,15 @@ class BusinessHourHoliday extends Model
             default:
                 return (string) $this->description;
         }
+    }
+
+    private function formatDayOfMonth(string $day): string
+    {
+        if (preg_match('/^(\d{1,2})-(\d{1,2})$/', $day, $range)) {
+            return $this->ordinal((int) $range[1]) . '–' . $this->ordinal((int) $range[2]);
+        }
+
+        return ctype_digit($day) ? $this->ordinal((int) $day) . ' day' : $day;
     }
 
     /**

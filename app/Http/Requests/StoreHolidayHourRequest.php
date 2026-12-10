@@ -21,6 +21,7 @@ class StoreHolidayHourRequest extends FormRequest
             'us_holiday',
             'ca_holiday',
             'uk_holiday',
+            'public_holiday_calendar',
             'single_date',
             'date_range',
             'recurring_pattern',
@@ -32,7 +33,12 @@ class StoreHolidayHourRequest extends FormRequest
             // which kind of holiday
             'holiday_type'     => ['required', Rule::in($types)],
 
-            'description'     => ['required', 'string'],
+            'description' => ['exclude_if:holiday_type,public_holiday_calendar', 'required', 'string'],
+            'country' => ['exclude_unless:holiday_type,public_holiday_calendar', 'required', 'string', 'size:2'],
+            'region' => ['exclude_unless:holiday_type,public_holiday_calendar', 'nullable', 'string', 'max:80'],
+            'mode' => ['exclude_unless:holiday_type,public_holiday_calendar', 'required', Rule::in(['all', 'selected'])],
+            'holiday_ids' => ['exclude_unless:holiday_type,public_holiday_calendar', 'required_if:mode,selected', 'array'],
+            'holiday_ids.*' => ['string', 'distinct', 'regex:/^[a-f0-9]{20}$/'],
 
             // Date fields
             'start_date'       => ['nullable', 'date', 'required_if:holiday_type,single_date,date_range'],

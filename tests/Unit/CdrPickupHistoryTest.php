@@ -2,6 +2,8 @@
 
 namespace Tests\Unit;
 
+use App\Services\Cdr\CallLeg;
+use App\Services\Cdr\CdrDocument;
 use App\Support\CdrPickupHistory;
 use PHPUnit\Framework\TestCase;
 
@@ -56,7 +58,6 @@ class CdrPickupHistoryTest extends TestCase
 
     public function test_both_legs_parse_without_database_or_import_order_dependencies(): void
     {
-        require_once __DIR__.'/../../app/Console/Daemons/cdr_import.php';
         foreach ([[self::PICKER, self::TARGET], [self::TARGET, self::PICKER]] as $order) {
             foreach ($order as $uuid) {
                 $variables = $this->variables([$this->event()], $uuid);
@@ -64,12 +65,11 @@ class CdrPickupHistoryTest extends TestCase
                 $events = CdrPickupHistory::events($variables, $profiles);
                 $xml = new \SimpleXMLElement('<variables/>');
                 foreach ($variables as $key => $value) { $xml->addChild($key, htmlspecialchars($value)); }
-                $this->assertSame($uuid === self::PICKER ? self::TARGET : '', \cdr_import::originating_leg_uuid($xml, $events));
+                $this->assertSame($uuid === self::PICKER ? self::TARGET : '', CallLeg::originatingLegUuid($xml, $events));
                 $xml->originating_leg_uuid = self::DOMAIN;
-                $this->assertSame(self::DOMAIN, \cdr_import::originating_leg_uuid($xml, $events));
-                $importer = (new \ReflectionClass(\cdr_import::class))->newInstanceWithoutConstructor();
-                $importer->call_details = ['variables' => $variables, 'callflow' => $profiles];
-                $this->assertSame($events, $importer->call_flow()[0]['pickup_events']);
+                $this->assertSame(self::DOMAIN, CallLeg::originatingLegUuid($xml, $events));
+                $flow = CdrDocument::callFlow(['variables' => $variables, 'callflow' => $profiles]);
+                $this->assertSame($events, $flow[0]['pickup_events']);
             }
         }
     }

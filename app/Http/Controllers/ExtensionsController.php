@@ -21,7 +21,6 @@ use Illuminate\Support\Str;
 use App\Jobs\SuspendAppUser;
 use App\Models\Destinations;
 use Illuminate\Http\Request;
-use App\Jobs\SendEventNotify;
 use App\Models\MobileAppUsers;
 use App\Data\ExtensionListData;
 use App\Jobs\UpdateAppSettings;
@@ -39,6 +38,7 @@ use libphonenumber\PhoneNumberFormat;
 use Spatie\QueryBuilder\QueryBuilder;
 use App\Services\FreeswitchEslService;
 use App\Services\DeviceActionService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Spatie\QueryBuilder\AllowedFilter;
 use Illuminate\Support\Facades\Storage;
@@ -2187,46 +2187,13 @@ public function store(StoreExtensionRequest $request)
         return $this->userExtensionColumnExists ??= Schema::hasColumn('v_users', 'extension_uuid');
     }
 
-    /**
-     * Restart devices for selected extensions.
-     *
-     * @param \App\Models\Extentions $extention
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function sendEventNotify(Request $request, Extensions $extension)
+    public function sendEventNotify(Extensions $extension, FreeswitchEslService $esl, DeviceActionService $deviceActions)
     {
-
-        // Get all registered devices for this domain
-        $registrations = get_registrations();
-
-        //check against registrations and add them to array
-        $all_regs = [];
+        abort_unless($extension->domain_uuid === session('domain_uuid'), 404);
+        $registrations = $this->restartRegistrations($esl, false)->whereStrict('sip_auth_user', (string) $extension->extension);
         foreach ($registrations as $registration) {
-            if ($registration['sip-auth-user'] == $extension['extension']) {
-                array_push($all_regs, $registration);
-            }
+            $deviceActions->handleDeviceAction($registration, 'reboot');
         }
-
-        foreach ($all_regs as $reg) {
-            // Get the agent name
-            if (preg_match('/Bria|Push|Ringotel/i', $reg['agent']) > 0) {
-                $agent = "";
-            } elseif (preg_match('/polycom|polyedge/i', $reg['agent']) > 0) {
-                $agent = "polycom";
-            } elseif (preg_match("/yealink/i", $reg['agent'])) {
-                $agent = "yealink";
-            } elseif (preg_match("/grandstream/i", $reg['agent'])) {
-                $agent = "grandstream";
-            }
-
-            if ($agent != "") {
-                $command = "fs_cli -x 'luarun app.lua event_notify " . $reg['sip_profile_name'] . " reboot " . $reg['user'] . " " . $agent . "'";
-
-                // Queue a job to restart the phone
-                SendEventNotify::dispatch($command)->onQueue('default');
-            }
-        }
-
 
         return response()->json([
             'status' => 200,
@@ -2236,47 +2203,26 @@ public function store(StoreExtensionRequest $request)
         ]);
     }
 
-    /**
-     * @param  Request  $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function sendEventNotifyAll(Request $request, DeviceActionService $deviceActionService)
+    public function sendEventNotifyAll(Request $request, DeviceActionService $deviceActions, FreeswitchEslService $esl)
     {
-        $selectedExtensionIds = $request->get('extensionIds') ?? [];
-        $selectedScope = $request->get('scope') ?? 'local';
-        if ($selectedScope == 'global') {
-            $registrations = get_registrations('all');
-        } else {
-            $registrations = get_registrations();
-        }
-        $all_regs = [];
-        if (!empty($selectedExtensionIds)) {
-            foreach ($selectedExtensionIds as $extensionId) {
-                $extension = Extensions::find($extensionId);
-                if ($extension) {
-                    foreach ($registrations as $registration) {
-                        if ($registration['sip-auth-user'] == $extension['extension']) {
-                            array_push($all_regs, $registration);
-                        }
-                    }
-                }
-            }
-        } else {
-            $all_regs = $registrations;
+        $global = $request->input('scope') === 'global' && userCheckPermission('registration_all');
+        $registrations = $this->restartRegistrations($esl, $global);
+        $ids = $request->input('extensionIds', []);
+        if ($ids) {
+            $targets = Extensions::query()
+                ->when(! $global, fn ($query) => $query->where('v_extensions.domain_uuid', session('domain_uuid')))
+                ->join('v_domains', 'v_domains.domain_uuid', '=', 'v_extensions.domain_uuid')
+                ->whereIn('extension_uuid', $ids)
+                ->get(['extension', 'v_domains.domain_name'])
+                ->keyBy(fn ($extension) => $extension->extension.'@'.$extension->domain_name);
+
+            $registrations = $registrations->filter(fn ($reg) =>
+                $targets->has($reg['sip_auth_user'].'@'.$reg['sip_auth_realm'])
+                || $targets->has($reg['sip_auth_user'].'@'.Str::afterLast($reg['user'], '@'))
+            );
         }
 
-        // logger($all_regs);
-
-        // Preserve the legacy endpoint's supported vendor set, then use the same
-        // NAT-aware pacing as the Devices and Registrations bulk actions.
-        $supportedRegistrations = collect($all_regs)
-            ->filter(fn (array $registration) => preg_match(
-                '/polycom|polyedge|yealink|grandstream/i',
-                (string) ($registration['agent'] ?? '')
-            ))
-            ->values();
-
-        $deviceActionService->scheduleDeviceActions($supportedRegistrations, 'reboot');
+        $deviceActions->scheduleDeviceActions($registrations, 'reboot');
 
         return response()->json([
             'status' => 200,
@@ -2284,6 +2230,15 @@ public function store(StoreExtensionRequest $request)
                 'message' => __('Successfully submitted bulk restart request')
             ]
         ]);
+    }
+
+    private function restartRegistrations(FreeswitchEslService $esl, bool $global): Collection
+    {
+        $domain = session('domain_name');
+        return $esl->getAllSipRegistrations()->filter(fn ($reg) =>
+            preg_match('/polycom|polyedge|yealink|grandstream/i', $reg['agent'])
+            && ($global || $reg['sip_auth_realm'] === $domain || Str::afterLast($reg['user'], '@') === $domain)
+        );
     }
 
     /**

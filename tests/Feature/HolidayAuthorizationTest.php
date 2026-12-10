@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\BusinessHoursController;
 use App\Models\{BusinessHour, BusinessHourHoliday, DynamicRoute, User};
+use App\Support\Localization\DateTimeNotation;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\{Bus, DB, Http, Process, Schema};
+use Illuminate\Support\Facades\{Bus, Cache, DB, Http, Process, Schema};
 use Illuminate\Validation\ValidationException;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class HolidayAuthorizationTest extends TestCase
@@ -162,6 +164,7 @@ class HolidayAuthorizationTest extends TestCase
     public function test_creation_preserves_date_normalization_and_rebuilds_only_its_parent(): void
     {
         $this->permissions('create');
+        Cache::put(self::A.'_dateTimeFormats', DateTimeNotation::DEFAULTS);
         $data = $this->payload(self::LOCAL, ['holiday_type' => 'single_date', 'start_date' => '2026-12-25', 'uuid' => self::FOREIGN]);
         $response = $this->postJson(self::URL, $data)->assertCreated();
         $uuid = $response->json('data.uuid');
@@ -173,6 +176,30 @@ class HolidayAuthorizationTest extends TestCase
         $this->assertSame([self::LOCAL], array_column($this->regenerated, 'uuid'));
         $this->assertContains($uuid, $this->regenerated[0]['holidays']);
         $this->assertDatabaseHas('business_hour_holidays', ['uuid' => self::FOREIGN, 'description' => 'original']);
+    }
+
+    public static function recurringHolidayDates(): array
+    {
+        return [
+            'December 25' => [['mon' => '12', 'mday' => '25'], '25th day of December of every year'],
+            'December 24 through 31' => [['mon' => '12', 'mday' => '24-31'], '24th–31st of December of every year'],
+            'monthly range' => [['mday' => '1-7'], '1st–7th of every month'],
+            'weekday within a monthly range' => [['mday' => '15-21', 'wday' => '2'], '15th–21st of every month on Monday'],
+        ];
+    }
+
+    #[DataProvider('recurringHolidayDates')]
+    public function test_recurring_holiday_dates_are_returned_on_create_and_list(array $pattern, string $expected): void
+    {
+        $this->permissions('create', 'list_view');
+        $response = $this->postJson(self::URL, $this->payload(self::LOCAL, $pattern))
+            ->assertCreated()
+            ->assertJsonPath('data.human_date', $expected);
+
+        $uuid = $response->json('data.uuid');
+        $this->assertDatabaseHas('business_hour_holidays', ['uuid' => $uuid] + $pattern);
+        $this->getJson(self::URL.'?uuid='.self::LOCAL)->assertOk()
+            ->assertJsonFragment(['uuid' => $uuid, 'human_date' => $expected]);
     }
 
     public function test_update_checks_ownership_through_the_stored_parent(): void
@@ -330,6 +357,29 @@ class HolidayAuthorizationTest extends TestCase
             ->postJson(self::URL.'/bulk-delete', ['items' => [self::LOCAL]])->assertUnauthorized();
         $this->unchanged();
         $this->assertSame([], $this->regenerated);
+    }
+
+    public function test_calendar_options_and_saved_choices_are_scoped_to_the_schedule(): void
+    {
+        (require database_path('migrations/2026_12_09_220000_add_business_hour_calendars.php'))->up();
+        $this->permissions('create', 'update');
+        $request = ['business_hour_uuid' => self::LOCAL, 'country' => 'US'];
+        $options = $this->postJson(self::URL.'/item-options', $request)->assertOk();
+        $thanksgiving = array_search('Thanksgiving Day', $options->json('names'), true);
+        $this->assertNotFalse($thanksgiving);
+        $this->postJson(self::URL.'/item-options', ['business_hour_uuid' => self::FOREIGN] + $request)->assertNotFound();
+        $this->postJson(self::URL.'/item-options', ['item_uuid' => self::FOREIGN] + $request)->assertNotFound();
+        $selection = $request + ['holiday_type' => 'public_holiday_calendar', 'mode' => 'selected',
+            'holiday_ids' => [$thanksgiving], 'action' => 'hangup'];
+        $saved = $this->postJson(self::URL, $selection)->assertCreated();
+        $uuid = $saved->json('data.uuid');
+        $saved->assertJsonPath('data.calendar.holidays.'.$thanksgiving, 'Thanksgiving Day');
+        $this->putJson(self::URL.'/'.$uuid, ['mode' => 'all'] + $selection)->assertOk();
+        $this->assertSame('all', BusinessHourHoliday::findOrFail($uuid)->calendar['mode']);
+        $this->postJson(self::URL, ['region' => 'invalid'] + $selection)->assertUnprocessable()->assertJsonValidationErrors('region');
+        $this->postJson(self::URL, ['holiday_ids' => []] + $selection)->assertUnprocessable()->assertJsonValidationErrors('holiday_ids');
+        $this->postJson(self::URL, ['holiday_ids' => [str_repeat('a', 20)]] + $selection)
+            ->assertUnprocessable()->assertJsonValidationErrors('holiday_ids');
     }
 
     private function payload(?string $parent = self::LOCAL, array $overrides = []): array

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { contract, runtimeName } from './module-assets.mjs';
 
@@ -48,6 +48,8 @@ function sourceFiles(name) {
     const paths = name ? ['module.json', 'Resources/assets'] : [
         'package.json', 'package-lock.json', 'vite.config.js', 'tailwind.config.js', 'postcss.config.js',
         'config/version.php', 'build', 'resources/js', 'resources/scss', 'resources/lang',
+        '.github/scripts/holidays/generate.py', '.github/scripts/holidays/requirements.txt', '.github/scripts/holidays/aliases.json',
+        '.github/scripts/holidays/resolve.py',
     ];
     return Object.fromEntries(paths.flatMap((item) => {
         const file = path.join(base, item);
@@ -57,11 +59,20 @@ function sourceFiles(name) {
 }
 
 function build(name, out) {
+    let calendars = release && process.env.FSPBX_HOLIDAY_CATALOG;
+    if (!name && !calendars) {
+        calendars = execFileSync('bash', ['build/local-holiday-calendar.sh'], {
+            cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+        }).trim();
+    }
     const sources = sourceFiles(name);
     run(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', out], {
         FSPBX_BUILD_MODULE: name ?? '', FSPBX_FRONTEND_BUILD: '1',
     });
     const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json')));
+    if (release && !name) {
+        fs.cpSync(calendars, path.join(out, 'assets/holidays'), { recursive: true });
+    }
     const fileHashes = Object.fromEntries(files(out).map((file) => [file, hash(fs.readFileSync(path.join(out, file)))]));
     const metadata = {
         schema: 1, api: contract.api, kind: name ? 'module' : 'core', name: name ?? 'fspbx',

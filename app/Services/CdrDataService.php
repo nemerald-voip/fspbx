@@ -11,6 +11,7 @@ use App\Data\Api\V1\CdrCallFlowStepData;
 use App\Exceptions\ApiException;
 use App\Models\BasicDialerCampaignAttempt;
 use App\Models\OutboundFax;
+use App\Support\CdrPickupHistory;
 use App\Support\CdrVoicemailHandoff;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
@@ -24,7 +25,7 @@ class CdrDataService
 {
     private const RELATED_CALL_WINDOW_PADDING_SECONDS = 3600;
 
-    public function getData($params = [])
+    public function getData($params = [], bool $wholeCallDuration = false, bool $extensionTiming = false)
     {
         $currentDomain = $params['domain_uuid'];
 
@@ -39,7 +40,14 @@ class CdrDataService
             $params['filter']['showGlobal'] = 'false';
         }
 
-        // Main query:
+        $columns = Schema::getColumnListing('v_xml_cdr');
+        $hasCallbacks = in_array('cc_callback_attempt_uuid', $columns, true);
+        $durationColumn = 'duration';
+        if ($wholeCallDuration || $extensionTiming) {
+            $hasCallbackRoles = $hasCallbacks && in_array('cc_callback_role', $columns, true);
+            $timingSql = CdrListDuration::sql($hasCallbackRoles, self::RELATED_CALL_WINDOW_PADDING_SECONDS, $extensionTiming);
+            $durationColumn = DB::raw($timingSql.($extensionTiming ? ' AS extension_timing' : ' AS duration'));
+        }
         $cdrs = QueryBuilder::for(CDR::class, request()->merge($params))
             ->select([
                 'xml_cdr_uuid',
@@ -54,7 +62,7 @@ class CdrDataService
                 'source_number',
                 'start_epoch',
                 'end_epoch',
-                'duration',
+                $durationColumn,
                 'record_path',
                 'record_name',
                 'voicemail_message',
@@ -149,7 +157,7 @@ class CdrDataService
                 }),
             ])
             ->where('hangup_cause', '!=', 'LOSE_RACE')
-            ->where(fn ($query) => $this->filterCallLegs($query))
+            ->where(fn ($query) => $this->filterCallLegs($query, $hasCallbacks))
             // Sorting
             ->allowedSorts([
                 'direction',
@@ -174,14 +182,14 @@ class CdrDataService
     }
 
 
-    protected function filterCallLegs($query): void
+    protected function filterCallLegs($query, ?bool $hasCallbacks = null): void
     {
         $query->where(function ($ordinary) {
             $ordinary->whereNull('cc_member_session_uuid')->whereNull('originating_leg_uuid');
         });
         // Callback phones retain their native queue-member and routing parents.
         // Include both endpoint roles without exposing ordinary secondary legs.
-        if (Schema::hasColumn('v_xml_cdr', 'cc_callback_attempt_uuid')) {
+        if ($hasCallbacks ?? Schema::hasColumn('v_xml_cdr', 'cc_callback_attempt_uuid')) {
             $query->orWhereNotNull('cc_callback_attempt_uuid');
         }
     }
@@ -274,6 +282,7 @@ class CdrDataService
 
         // 1) Load all extensions in this domain (only what we need)
         $extensions = Extensions::query()
+            ->without('advSettings')
             ->where('domain_uuid', $domain_uuid)
             ->when($selfExtensionUuid, function ($q) use ($selfExtensionUuid) {
                 $q->where('extension_uuid', $selfExtensionUuid);
@@ -322,7 +331,9 @@ class CdrDataService
 
         // 2) Stream CDRs for the requested period (cursor from getData)
         // Make sure caller doesn't paginate when calling stats; we rely on cursor streaming.
-        $cdrs = $this->getData($params);
+        // Search selects extension rows above. A name search must still include every call for those extensions.
+        unset($params['filter']['search']);
+        $cdrs = $this->getData($params, extensionTiming: true);
 
         foreach ($cdrs as $cdr) {
             // Collect matched extension UUIDs for this CDR (uuid or number fields or *99ext)
@@ -352,10 +363,13 @@ class CdrDataService
                 }
             }
 
+            $timing = json_decode($cdr->extension_timing, true, flags: JSON_THROW_ON_ERROR);
+            $talk = CdrExtensionTalkTime::secondsByExtension($timing, $extToUuid, $matched);
+            $matched += $talk;
             if (!$matched) continue;
 
             // Fast locals
-            $duration  = (int) ($cdr->duration ?? 0);
+            $duration  = (int) ($timing['duration'] ?? 0);
             $direction = $cdr->direction ?? null;
             $missed    = !empty($cdr->missed_call);
 
@@ -363,7 +377,7 @@ class CdrDataService
                 $s = &$stats[$extUuid];
                 $s['call_count']      += 1;
                 $s['total_duration']  += $duration;
-                $s['total_talk_time'] += $duration;
+                $s['total_talk_time'] += $talk[$extUuid] ?? 0;
 
                 if ($direction === 'inbound')  $s['inbound']  += 1;
                 if ($direction === 'outbound') $s['outbound'] += 1;
@@ -702,10 +716,15 @@ class CdrDataService
             ->all();
     }
 
-    public function buildCallFlowSummary(CDR $cdr)
+    public function buildCallFlowSummary(CDR $cdr): Collection
+    {
+        return $this->buildCallTimeline($cdr)['steps'];
+    }
+
+    public function buildCallTimeline(CDR $cdr): array
     {
         if ($this->isCallbackCdr($cdr)) {
-            return $this->buildCallbackCallFlowSummary($cdr);
+            return ['steps' => $this->buildCallbackCallFlowSummary($cdr), 'timing' => []];
         }
 
         $mainProfiles = $this->normalizeMainCallFlowData($cdr, $this->decodeCallFlow($cdr));
@@ -716,7 +735,7 @@ class CdrDataService
         // A channel may have both parent references. A single OR query returns
         // it once, without collapsing distinct transfers/profiles on that channel.
         $pickupIds = $mainProfiles->flatMap(fn ($profile) => $profile['pickup_events'] ?? [])
-            ->filter(fn ($event) => is_array($event) && \App\Support\CdrPickupHistory::valid($event, (string) $cdr->domain_uuid)
+            ->filter(fn ($event) => is_array($event) && CdrPickupHistory::valid($event, (string) $cdr->domain_uuid)
                 && isset($event['connected_at']) && $event['target_uuid'] === $cdr->xml_cdr_uuid)
             ->pluck('picker_uuid')->unique()->values()->all();
         $relatedQuery = CDR::query()
@@ -736,10 +755,12 @@ class CdrDataService
                 $end + self::RELATED_CALL_WINDOW_PADDING_SECONDS,
             ]))
             ->select(['xml_cdr_uuid', 'domain_uuid', 'originating_leg_uuid', 'call_flow', 'direction', 'hangup_cause',
+                'start_epoch', 'answer_epoch', 'end_epoch', 'hangup_cause_q850',
                 'sip_hangup_disposition', 'call_center_queue_uuid', 'cc_cause', 'cc_cancel_reason',
                 'cc_side', 'cc_agent_bridged', 'missed_call', 'voicemail_message', 'status'])
             ->orderBy('start_epoch')->orderBy('xml_cdr_uuid');
-        $relatedCalls = $relatedQuery->when($pickupIds !== [], fn ($query) => $query->limit(128))->get();
+        $maxLegs = CdrPickupHistory::MAX_RELATED_CHANNELS;
+        $relatedCalls = $relatedQuery->when($pickupIds !== [], fn ($query) => $query->limit($maxLegs))->get();
 
         // Pickup forwarding can retain a native parent between the endpoint
         // and this call. Expand only pickup histories, within the same account
@@ -747,13 +768,13 @@ class CdrDataService
         if ($pickupIds) {
             $seen = [$cdr->xml_cdr_uuid => true];
             $frontier = $relatedCalls->pluck('xml_cdr_uuid')->all();
-            for ($depth = 0; $frontier && $depth < 8 && count($seen) < 128; $depth++) {
+            for ($depth = 0; $frontier && $depth < CdrPickupHistory::MAX_FORWARDING_DEPTH && count($seen) < $maxLegs; $depth++) {
                 foreach ($frontier as $id) { $seen[$id] = true; }
                 $children = CDR::query()->where('domain_uuid', $cdr->domain_uuid)
                     ->whereIn('originating_leg_uuid', $frontier)->whereNotIn('xml_cdr_uuid', array_keys($seen))
                     ->whereBetween('start_epoch', [max(0, $start - self::RELATED_CALL_WINDOW_PADDING_SECONDS), $end + self::RELATED_CALL_WINDOW_PADDING_SECONDS])
                     ->select($relatedQuery->getQuery()->columns)->orderBy('start_epoch')->orderBy('xml_cdr_uuid')
-                    ->limit(max(0, 128 - count($seen)))->get();
+                    ->limit(max(0, $maxLegs - count($seen)))->get();
                 $relatedCalls = $relatedCalls->concat($children);
                 $frontier = $children->pluck('xml_cdr_uuid')->all();
             }
@@ -779,7 +800,53 @@ class CdrDataService
                 return $row;
             });
 
-        return $this->enrichCallFlowSummary($this->formatTimes($summary), (string) $cdr->domain_uuid);
+        return [
+            'steps' => $this->enrichCallFlowSummary($this->formatTimes($summary), (string) $cdr->domain_uuid),
+            'timing' => $this->extendedCallTiming($cdr, $relatedCalls),
+        ];
+    }
+
+    /** A parked or transferred call can continue on another channel after the original hangs up. */
+    private function extendedCallTiming(CDR $cdr, Collection $relatedCalls): array
+    {
+        $start = (int) $cdr->start_epoch;
+        if ($start <= 0) {
+            return [];
+        }
+
+        $end = max((int) $cdr->end_epoch, $start + (int) $cdr->duration);
+        $answer = (int) $cdr->answer_epoch;
+        $lastLeg = null;
+        foreach ($relatedCalls as $leg) {
+            $legStart = (int) $leg->start_epoch;
+            $legEnd = (int) $leg->end_epoch;
+            if ($legStart <= 0 || $legEnd < $legStart) {
+                continue;
+            }
+            $legAnswer = (int) $leg->answer_epoch;
+            if ($legAnswer >= max($start, $legStart) && $legAnswer <= $legEnd && (!$answer || $legAnswer < $answer)) {
+                $answer = $legAnswer;
+            }
+            if ($legEnd > $end) {
+                $end = $legEnd;
+                $lastLeg = $leg;
+            }
+        }
+
+        if (!$lastLeg) {
+            return [];
+        }
+
+        return [
+            'duration' => $end - $start,
+            'end_epoch' => $end,
+            'answer_epoch' => $answer ?: $cdr->answer_epoch,
+            'billsec' => $answer >= $start && $answer <= $end ? $end - $answer : $cdr->billsec,
+            'hangup_cause' => $lastLeg->hangup_cause,
+            'hangup_cause_q850' => $lastLeg->hangup_cause_q850,
+            // A BYE on another SIP dialog cannot identify which party hung up on the original dialog.
+            'sip_hangup_disposition' => null,
+        ];
     }
 
     private function decodeCallFlow(CDR $cdr): Collection
@@ -801,7 +868,7 @@ class CdrDataService
     private function applyPickupHistory(Collection $profiles, string $domain): Collection
     {
         $events = $profiles->flatMap(fn ($profile) => $profile['pickup_events'] ?? [])
-            ->filter(fn ($event) => is_array($event) && \App\Support\CdrPickupHistory::valid($event, $domain)
+            ->filter(fn ($event) => is_array($event) && CdrPickupHistory::valid($event, $domain)
                 && is_numeric($event['connected_at'] ?? null) && $event['connected_at'] >= $event['at'])
             ->unique(fn ($event) => $event['picker_uuid'].':'.$event['at'])->sortBy('connected_at');
         if ($events->isEmpty()) {

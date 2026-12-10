@@ -7,6 +7,7 @@ use App\Console\Commands\UpdateApp;
 use App\Console\Commands\Updates\Update233;
 use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
+use App\Console\Commands\Updates\Update236;
 use App\Models\ProFeatures;
 use App\Services\GitHubApiService;
 use App\Services\KeygenAPIService;
@@ -144,6 +145,7 @@ class UpdateAppModuleRefreshTest extends TestCase
     public function test_only_crossing_235_checks_the_legacy_unit_and_runs_the_handoff(): void
     {
         File::shouldReceive('exists')->once()->with('/etc/systemd/system/event_guard.service')->andReturn(true);
+        File::shouldReceive('exists')->once()->with('/etc/systemd/system/fspbx-sip-firewall.service')->andReturn(true);
         Process::fake();
         $service = $this->createMock(ProFeaturesService::class);
         $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
@@ -155,6 +157,8 @@ class UpdateAppModuleRefreshTest extends TestCase
             file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
             $this->command()->handle();
             Process::assertRanTimes(fn ($process) => $process->command === $handoff, $runs);
+            Process::assertRanTimes(fn ($process) => $process->command === ['systemctl', 'try-restart', 'fspbx-sip-firewall.service'],
+                $release === '2.3.6' ? 1 : 0);
         }
     }
 
@@ -162,6 +166,13 @@ class UpdateAppModuleRefreshTest extends TestCase
     {
         File::shouldReceive('exists')->once()->with('/etc/systemd/system/event_guard.service')->andReturn(false);
         $this->assertTrue((new Update235())->apply());
+        Process::assertNothingRan();
+    }
+
+    public function test_236_skips_a_server_without_the_native_firewall(): void
+    {
+        File::shouldReceive('exists')->once()->with('/etc/systemd/system/fspbx-sip-firewall.service')->andReturn(false);
+        $this->assertTrue((new Update236())->apply());
         Process::assertNothingRan();
     }
 

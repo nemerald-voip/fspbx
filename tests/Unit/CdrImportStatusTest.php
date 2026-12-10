@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\Cdr\CallLeg;
 use PHPUnit\Framework\TestCase;
 use SimpleXMLElement;
 
@@ -10,12 +11,11 @@ class CdrImportStatusTest extends TestCase
     /** @dataProvider statuses */
     public function test_call_leg_status_is_independent_of_callback_confirmation(array $variables, string $expected, string $missed = 'false', string $destination = '101'): void
     {
-        require_once __DIR__.'/../../app/Console/Daemons/cdr_import.php';
         $xml = new SimpleXMLElement('<variables/>');
         foreach ($variables as $key => $value) {
             $xml->addChild($key, (string) $value);
         }
-        $this->assertSame($expected, \cdr_import::call_status($xml, $destination, $missed));
+        $this->assertSame($expected, CallLeg::status($xml, $destination, $missed));
     }
 
     public static function statuses(): array
@@ -59,16 +59,15 @@ class CdrImportStatusTest extends TestCase
 
     public function test_only_real_callback_endpoints_receive_the_persisted_link(): void
     {
-        require_once __DIR__.'/../../app/Console/Daemons/cdr_import.php';
         $attempt = '22222222-2222-4222-8222-222222222222';
         $xml = new SimpleXMLElement('<variables><cc_callback_attempt>'.$attempt.'</cc_callback_attempt><cc_callback_role>customer</cc_callback_role><channel_name>sofia%2Finternal%2F101</channel_name></variables>');
-        $this->assertSame(['cc_callback_attempt_uuid' => $attempt, 'cc_callback_role' => 'customer'], \cdr_import::callback_fields($xml));
+        $this->assertSame(['cc_callback_attempt_uuid' => $attempt, 'cc_callback_role' => 'customer'], CallLeg::callbackFields($xml));
         $xml->channel_name = 'loopback/101-a';
-        $this->assertSame([], \cdr_import::callback_fields($xml));
+        $this->assertSame([], CallLeg::callbackFields($xml));
         $xml->channel_name = 'sofia/internal/100';
         $xml->cc_callback_role = 'agent';
-        $this->assertSame(['cc_callback_attempt_uuid' => $attempt, 'cc_callback_role' => 'agent'], \cdr_import::callback_fields($xml));
+        $this->assertSame(['cc_callback_attempt_uuid' => $attempt, 'cc_callback_role' => 'agent'], CallLeg::callbackFields($xml));
         $xml->cc_callback_attempt = 'invalid';
-        $this->assertSame([], \cdr_import::callback_fields($xml));
+        $this->assertSame([], CallLeg::callbackFields($xml));
     }
 }

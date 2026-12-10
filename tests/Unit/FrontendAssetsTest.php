@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\FrontendAssets;
+use App\Services\HolidayCalendar;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -85,6 +86,43 @@ class FrontendAssetsTest extends TestCase
             $this->assertStringContainsString('checksum', $error->getMessage());
         }
         $this->assertSame($before, $this->assets->state());
+    }
+
+    public function test_release_calendar_activates_atomically_and_survives_local_ui_builds(): void
+    {
+        $snapshot = $this->root.'/storage/app/holidays';
+        mkdir($snapshot, 0755, true);
+        file_put_contents($snapshot.'/manifest.json', json_encode(['checksum' => 'snapshot']));
+        mkdir($this->root.'/.github/scripts/holidays', 0755, true);
+        file_put_contents($this->root.'/.github/scripts/holidays/generate.py', '# fixture');
+        $package = $this->package();
+        mkdir($package.'/assets/holidays');
+        $metadata = json_decode(file_get_contents($package.'/frontend.json'), true);
+        $country = '{"names":{},"regions":{"":[]}}';
+        $manifest = ['checksum' => 'release', 'files' => ['US' => hash('sha256', $country)]];
+        foreach (['US.json' => $country, 'manifest.json' => json_encode($manifest)] as $file => $contents) {
+            file_put_contents($package.'/assets/holidays/'.$file, $contents);
+            $metadata['files']['assets/holidays/'.$file] = hash('sha256', $contents);
+        }
+        $this->metadata($package, $metadata);
+
+        $revision = fn () => (new HolidayCalendar($this->assets))->revision();
+        $this->assets->prepare($package, '1.2.3');
+        $this->assertSame('1-snapshot', $revision());
+        $this->assets->activatePrepared();
+        $this->assertSame('1-release', $revision());
+        $this->assertSame($country, file_get_contents($this->assets->holidayCalendarDirectory().'/US.json'));
+        $before = $this->assets->state();
+        $this->assets->publish([$this->package(origin: 'local')], true);
+        $this->assertSame('1-release', $revision());
+        $this->assets->rollback('1.2.3');
+        $this->assertSame($before, $this->assets->state());
+
+        unlink($package.'/assets/holidays/US.json');
+        unset($metadata['files']['assets/holidays/US.json']);
+        $this->metadata($package, $metadata);
+        $this->expectExceptionMessage('holiday calendar is incomplete for US');
+        $this->assets->prepare($package, '1.2.3');
     }
 
     public function test_only_enabled_installed_compatible_module_versions_are_exposed(): void

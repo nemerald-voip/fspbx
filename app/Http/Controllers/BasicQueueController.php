@@ -12,6 +12,7 @@ use App\Models\CallCenterAgents;
 use App\Models\CallCenterQueues;
 use App\Models\Extensions;
 use App\Services\BasicQueueService;
+use App\Services\FreeswitchEslService;
 use App\Services\CallRoutingOptionsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,7 @@ use Spatie\QueryBuilder\QueryBuilder;
 class BasicQueueController extends Controller
 {
     protected int $perPage = 50;
+    private ?FreeswitchEslService $esl = null;
 
     public function index()
     {
@@ -189,7 +191,7 @@ class BasicQueueController extends Controller
         return response()->json([
             'data' => $rows,
             'status_options' => $this->agentStatusOptions(),
-            'runtime_available' => $this->eventSocketAvailable(),
+            'runtime_available' => $this->eventSocket()->isConnected(),
         ]);
     }
 
@@ -232,7 +234,7 @@ class BasicQueueController extends Controller
             return response()->json(['messages' => ['error' => [__('No matching agents found.')]]], 404);
         }
 
-        if (! $this->eventSocketAvailable()) {
+        if (! $this->eventSocket()->isConnected()) {
             return response()->json(['messages' => ['error' => [__('FreeSWITCH event socket is not available.')]]], 503);
         }
 
@@ -248,7 +250,7 @@ class BasicQueueController extends Controller
                 $availability->apply($agent->getKey());
                 $responses[$agent->getKey()] = '+OK';
             } else {
-                $responses[$agent->call_center_agent_uuid] = $this->callCenterCommand(sprintf(
+                $responses[$agent->call_center_agent_uuid] = $this->eventSocket()->rawCommand(sprintf(
                     "api callcenter_config agent set status %s '%s'",
                     $agent->call_center_agent_uuid,
                     str_replace("'", "\\'", $status)
@@ -256,7 +258,7 @@ class BasicQueueController extends Controller
             }
 
             if (in_array($status, ['Available', 'Logged Out'], true)) {
-                $this->callCenterCommand(sprintf(
+                $this->eventSocket()->rawCommand(sprintf(
                     "api callcenter_config agent set state %s 'Waiting'",
                     $agent->call_center_agent_uuid
                 ));
@@ -350,7 +352,7 @@ class BasicQueueController extends Controller
             ->paginate($this->perPage)
             ->appends($request->query());
 
-        $runtimeAvailable = $this->eventSocketAvailable();
+        $runtimeAvailable = $this->eventSocket()->isConnected();
         $agentNames = CallCenterAgents::query()
             ->where('domain_uuid', session('domain_uuid'))
             ->pluck('agent_name', 'call_center_agent_uuid');
@@ -738,7 +740,7 @@ class BasicQueueController extends Controller
 
     private function callCenterList(string $command): array
     {
-        $response = $this->callCenterCommand('api ' . $command);
+        $response = $this->eventSocket()->rawCommand('api ' . $command);
 
         if (blank($response)) {
             return [];
@@ -747,39 +749,9 @@ class BasicQueueController extends Controller
         return $this->pipeDelimitedRows((string) $response);
     }
 
-    private function callCenterCommand(string $command): ?string
+    private function eventSocket(): FreeswitchEslService
     {
-        $fp = $this->eventSocket();
-
-        if (! $fp) {
-            return null;
-        }
-
-        return trim((string) event_socket_request($fp, $command));
-    }
-
-    private function eventSocketAvailable(): bool
-    {
-        return (bool) $this->eventSocket();
-    }
-
-    private function eventSocket()
-    {
-        static $fp = false;
-        static $attempted = false;
-
-        if ($attempted) {
-            return $fp;
-        }
-
-        $attempted = true;
-        $fp = event_socket_create(
-            config('eventsocket.ip'),
-            config('eventsocket.port'),
-            config('eventsocket.password')
-        );
-
-        return $fp;
+        return $this->esl ??= app(FreeswitchEslService::class);
     }
 
     private function pipeDelimitedRows(string $contents): array

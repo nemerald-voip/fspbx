@@ -7,7 +7,7 @@
     );
 
     // 2) Domain for transfer strings
-    $domain = session('domain_name');
+    $domain = $domainName ?? session('domain_name');
 
     $routingService = new \App\Services\CallRoutingOptionsService($businessHour->domain_uuid);
 
@@ -88,7 +88,7 @@ $makeTimeRangeRegex = function ($start, $end) {
 
 
         {{-- 1) Holiday exceptions --}}
-        @foreach ($businessHour->holidays as $h)
+        @foreach ($businessHour->holidays->where('holiday_type', '!=', 'public_holiday_calendar') as $h)
             @php
                 $dest = $routingService->actionForTarget($h->action, $h->target, $domain);
 
@@ -258,6 +258,26 @@ $makeTimeRangeRegex = function ($start, $end) {
 
 
 
+
+        @foreach ($businessHour->holidays->where('holiday_type', 'public_holiday_calendar')->sortBy('uuid') as $h)
+            @php
+                $catalog ??= app(\App\Services\HolidayCalendar::class);
+                $dest = $routingService->actionForTarget($h->action, $h->target, $domain);
+            @endphp
+            @foreach ($catalog->conditions($h->calendar, $businessHour->timezone ?? config('app.timezone')) as $date => $start)
+                @php
+                    [$year, $month, $day] = explode('-', $date);
+                @endphp
+                <condition year="{{ $year }}" mon="{{ (int) $month }}" mday="{{ (int) $day }}"
+                    @if ($start !== '00:00') time-of-day="{{ $start }}:00-23:59:59" @endif break="on-true">
+                    <action application="set" data="slot_matched=1" inline="true"/>
+                    <action application="{{ $dest['destination_app'] }}" data="{{ $dest['destination_data'] }}" />
+                    @if ($h->action === 'recordings')
+                        <action application="hangup" data="NORMAL_CLEARING" />
+                    @endif
+                </condition>
+            @endforeach
+        @endforeach
 
         {{-- business-hours time slots --}}
         @foreach ($groups as $group)

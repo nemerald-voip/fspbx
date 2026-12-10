@@ -11,6 +11,7 @@ class DialplanTemplate extends Model
     protected $primaryKey = 'template_uuid';
     protected $keyType = 'string';
     protected $fillable = ['template_key', 'type', 'name', 'dialplan_order', 'content'];
+    protected $casts = ['enabled' => 'boolean'];
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
     public static function canonicalIds(): Builder

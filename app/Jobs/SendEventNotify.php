@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\FreeswitchEslService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -9,8 +10,6 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
-use Symfony\Component\Process\Process;
-use Symfony\Component\Process\Exception\ProcessFailedException;
 use DateTime;
 
 class SendEventNotify implements ShouldQueue
@@ -90,17 +89,11 @@ class SendEventNotify implements ShouldQueue
         // distributed over time by DeviceActionService before reaching the queue.
         Redis::throttle('eventNotify')->allow(50)->every(30)->then(function () {
 
-            $process = Process::fromShellCommandline($this->command);
-
-            try {
-                $process->mustRun();
-    
-                Log::alert($process->getOutput());
-    
-            } catch (ProcessFailedException $e) {
-                Log::alert($e->getMessage());
+            $reply = app(FreeswitchEslService::class)->rawCommand('api '.$this->command);
+            if ($reply === null) {
+                throw new \RuntimeException('No reply from FreeSWITCH for the phone notification.');
             }
-
+            Log::alert($reply);
         }, function () {
             // Could not obtain lock; this job will be re-queued
             return $this->release(90);

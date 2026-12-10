@@ -395,13 +395,13 @@ class BasicQueueService
             return;
         }
 
-        $this->withEventSocket(function ($fp) use ($queues, $reloadXml) {
+        $this->withEventSocket(function (FreeswitchEslService $esl) use ($queues, $reloadXml) {
             if ($reloadXml) {
-                event_socket_request($fp, 'api reloadxml');
+                $esl->rawCommand('api reloadxml');
             }
 
             foreach ($queues as $queue) {
-                event_socket_request($fp, sprintf(
+                $esl->rawCommand(sprintf(
                     'bgapi callcenter_config queue reload %s@%s',
                     $queue->queue_extension,
                     $this->domainName($queue->domain_uuid, $queue->domain)
@@ -419,11 +419,11 @@ class BasicQueueService
             return;
         }
 
-        $this->withEventSocket(function ($fp) use ($queues) {
-            event_socket_request($fp, 'api reloadxml');
+        $this->withEventSocket(function (FreeswitchEslService $esl) use ($queues) {
+            $esl->rawCommand('api reloadxml');
 
             foreach ($queues as $queue) {
-                event_socket_request($fp, sprintf(
+                $esl->rawCommand(sprintf(
                     'api callcenter_config queue load %s@%s',
                     $queue->queue_extension,
                     $this->domainName($queue->domain_uuid, $queue->domain)
@@ -440,9 +440,9 @@ class BasicQueueService
             return;
         }
 
-        $this->withEventSocket(function ($fp) use ($queues) {
+        $this->withEventSocket(function (FreeswitchEslService $esl) use ($queues) {
             foreach ($queues as $queue) {
-                event_socket_request($fp, sprintf(
+                $esl->rawCommand(sprintf(
                     'api callcenter_config queue unload %s@%s',
                     $queue->queue_extension,
                     $this->domainName($queue->domain_uuid, $queue->domain)
@@ -463,21 +463,21 @@ class BasicQueueService
             && class_exists(\Modules\ContactCenter\Services\Ha\HaSettings::class)
             && ! app(\Modules\ContactCenter\Services\Ha\HaSettings::class)->enabled();
 
-        $this->withEventSocket(function ($fp) use ($agent, $initializeStatus) {
+        $this->withEventSocket(function (FreeswitchEslService $esl) use ($agent, $initializeStatus) {
             $commandType = $initializeStatus ? 'api' : 'bgapi';
-            event_socket_request($fp, sprintf(
+            $esl->rawCommand(sprintf(
                 '%s callcenter_config agent add %s %s',
                 $commandType,
                 $agent->call_center_agent_uuid,
                 $agent->agent_type ?: 'callback'
             ));
-            event_socket_request($fp, sprintf(
+            $esl->rawCommand(sprintf(
                 '%s callcenter_config agent reload %s',
                 $commandType,
                 $agent->call_center_agent_uuid
             ));
             if ($initializeStatus) {
-                event_socket_request($fp, sprintf(
+                $esl->rawCommand(sprintf(
                     "api callcenter_config agent set status %s '%s'",
                     $agent->call_center_agent_uuid,
                     $agent->agent_status ?: 'Logged Out'
@@ -492,13 +492,13 @@ class BasicQueueService
             return;
         }
 
-        $this->withEventSocket(function ($fp) use ($tiers, $reloadQueues) {
+        $this->withEventSocket(function (FreeswitchEslService $esl) use ($tiers, $reloadQueues) {
             foreach ($tiers as $tier) {
                 if (! $tier->queue) {
                     continue;
                 }
 
-                event_socket_request($fp, sprintf(
+                $esl->rawCommand(sprintf(
                     'api callcenter_config tier del %s@%s %s',
                     $tier->queue->queue_extension,
                     $this->domainName($tier->queue->domain_uuid, $tier->queue->domain),
@@ -506,7 +506,7 @@ class BasicQueueService
                 ));
 
                 if ($reloadQueues) {
-                    event_socket_request($fp, sprintf(
+                    $esl->rawCommand(sprintf(
                         'api callcenter_config queue reload %s@%s',
                         $tier->queue->queue_extension,
                         $this->domainName($tier->queue->domain_uuid, $tier->queue->domain)
@@ -518,7 +518,7 @@ class BasicQueueService
 
     private function reloadXml(): void
     {
-        $this->withEventSocket(fn ($fp) => event_socket_request($fp, 'api reloadxml'));
+        $this->withEventSocket(fn (FreeswitchEslService $esl) => $esl->rawCommand('api reloadxml'));
     }
 
     private function runtimeQueues(Collection $queues): Collection
@@ -532,21 +532,15 @@ class BasicQueueService
 
     private function withEventSocket(callable $callback): void
     {
+        $esl = app(FreeswitchEslService::class);
         try {
-            $fp = event_socket_create(
-                config('eventsocket.ip'),
-                config('eventsocket.port'),
-                config('eventsocket.password')
-            );
-
-            if (! $fp) {
-                return;
+            if ($esl->isConnected()) {
+                $callback($esl);
             }
-
-            $callback($fp);
-            fclose($fp);
         } catch (\Throwable $e) {
             logger('BasicQueueService FreeSWITCH refresh failed: ' . $e->getMessage());
+        } finally {
+            $esl->disconnect();
         }
     }
 

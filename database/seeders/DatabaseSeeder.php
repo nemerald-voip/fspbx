@@ -1933,14 +1933,6 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'default_setting_category' => 'cdr',
-                'default_setting_subcategory' => 'format',
-                'default_setting_name' => 'text',
-                'default_setting_value' => 'json',
-                'default_setting_enabled' => true,
-                'default_setting_description' => '',
-            ],
-            [
-                'default_setting_category' => 'cdr',
                 'default_setting_subcategory' => 'storage',
                 'default_setting_name' => 'text',
                 'default_setting_value' => 'db',

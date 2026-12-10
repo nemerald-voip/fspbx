@@ -34,6 +34,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Test release automation
         env:
           RELEASE_WORKFLOW_SHA: ${{ github.sha }}
@@ -48,6 +49,38 @@ jobs:
         run: |
           php -l config/version.php
           python3 "$RUNNER_TEMP/release.py" prepare
+      - uses: actions/setup-python@v5
+        if: steps.prepare.outputs.mode != 'skip' && hashFiles('.github/scripts/holidays/requirements.txt') != ''
+        with:
+          python-version: '3.11'
+      - name: Select holiday dependencies for this release
+        if: steps.prepare.outputs.holiday_lock != ''
+        env:
+          LOCK_ACTION: ${{ steps.prepare.outputs.holiday_lock }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          lock=fspbx-holiday-requirements.txt
+          if [[ "$LOCK_ACTION" == reuse ]]; then
+            gh release download "$TAG" --pattern "$lock" --dir "$RUNNER_TEMP"
+          else
+            python .github/scripts/holidays/resolve.py "$RUNNER_TEMP/$lock"
+            flags=()
+            if [[ "$LOCK_ACTION" == replace-empty ]]; then flags+=(--clobber); fi
+            gh release upload "$TAG" "$RUNNER_TEMP/$lock" "${flags[@]}"
+          fi
+      - name: Generate public holiday calendars for the release
+        if: steps.prepare.outputs.mode != 'skip' && hashFiles('.github/scripts/holidays/requirements.txt') != ''
+        env:
+          GH_TOKEN: ''
+          LOCK_ACTION: ${{ steps.prepare.outputs.holiday_lock }}
+        run: |
+          requirements=.github/scripts/holidays/requirements.txt
+          if [[ -n "$LOCK_ACTION" ]]; then requirements="$RUNNER_TEMP/fspbx-holiday-requirements.txt"; fi
+          python -m venv "$RUNNER_TEMP/holiday-env"
+          python="$RUNNER_TEMP/holiday-env/bin/python"
+          "$python" -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r "$requirements"
+          release_year=$(date -u -d "$(git show -s --format=%cI HEAD)" +%Y)
+          "$python" .github/scripts/holidays/generate.py --year "$release_year" --output "$RUNNER_TEMP/holiday-calendars"
       - uses: actions/setup-node@v4
         if: steps.prepare.outputs.mode != 'skip'
         with:
@@ -59,6 +92,7 @@ jobs:
         if: steps.prepare.outputs.mode == 'build'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          FSPBX_HOLIDAY_CATALOG: ${{ runner.temp }}/holiday-calendars
         run: npm run build -- --release --outDir "$RUNNER_TEMP/fspbx-frontend"
       - name: Validate and package frontend
         if: steps.prepare.outputs.mode == 'build'
@@ -92,6 +126,9 @@ jobs:
           (cd "$download" && sha256sum --check "$name.sha256")
           php -r 'require "app/Services/FrontendAssets.php"; $a = new App\Services\FrontendAssets(getcwd()); $d = getenv("RUNNER_TEMP")."/release-download"; $a->extract($d."/fspbx-frontend-".getenv("VERSION").".tar.gz", $d."/verified"); $m = $a->validate($d."/verified", "core", "fspbx", getenv("VERSION")); $a->verifyCoreSource($m);'
           node --experimental-vm-modules .github/scripts/test-frontend-bundles.mjs "$download/verified"
+          if [[ -f .github/scripts/holidays/requirements.txt ]]; then
+            diff -qr "$RUNNER_TEMP/holiday-calendars" "$download/verified/assets/holidays"
+          fi
       - name: Publish verified release
         if: steps.prepare.outputs.mode != 'skip'
         id: publish

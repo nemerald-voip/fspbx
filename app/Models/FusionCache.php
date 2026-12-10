@@ -105,6 +105,27 @@ class FusionCache extends Model
         return false;
     }
 
+    /** Idempotent invalidation for a queued dialplan rebuild. A backend failure must be retried. */
+    public static function clearDialplanContext(string $context): void
+    {
+        $type = static::cacheType();
+        if ($type === 'file') {
+            $directory = static::cacheLocation();
+            if (! $directory || ! is_dir($directory) || ! is_readable($directory) || basename($context) !== $context) {
+                throw new \RuntimeException('Cannot access the dialplan cache directory.');
+            }
+            $file = $directory.'/dialplan.'.$context;
+            if (file_exists($file) && ! File::delete($file) && file_exists($file)) {
+                throw new \RuntimeException("Cannot invalidate dialplan cache for $context.");
+            }
+        } elseif ($type === 'memcache') {
+            $reply = static::esl()?->executeCommand('memcache delete dialplan:'.$context);
+            if (! is_string($reply) || ! preg_match('/^(?:\+?OK\b|DELETED\b)|\bNOT[ _]FOUND\b/i', $reply)) {
+                throw new \RuntimeException("Cannot invalidate memcache dialplan for $context.");
+            }
+        }
+    }
+
     /**
      * Delete all items matching a cache-key pattern.
      *

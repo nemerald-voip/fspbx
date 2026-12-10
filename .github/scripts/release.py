@@ -86,6 +86,9 @@ def asset_names(version):
     return archive, f'{archive}.sha256'
 
 
+HOLIDAY_LOCK = 'fspbx-holiday-requirements.txt'
+
+
 def prepare(github, version, commit, root):
     tag = f'v{version}'
     if github.api(f'git/ref/tags/{tag}', missing_ok=True) is None:
@@ -105,8 +108,17 @@ def prepare(github, version, commit, root):
         release = github.api('releases', data)
         if not release or release.get('draft') is not True or release.get('tag_name') != tag:
             raise RuntimeError('GitHub did not return the expected draft release')
-    return {'version': version, 'tag': tag, 'commit': commit,
-            'mode': 'build' if release['draft'] else 'published'}
+    outputs = {'version': version, 'tag': tag, 'commit': commit,
+               'mode': 'build' if release['draft'] else 'published'}
+    if (root / '.github/scripts/holidays/resolve.py').is_file():
+        lock = next((asset for asset in release['assets'] if asset['name'] == HOLIDAY_LOCK), None)
+        if lock and lock['size'] > 0:
+            outputs['holiday_lock'] = 'reuse'
+        elif release['draft']:
+            outputs['holiday_lock'] = 'replace-empty' if lock else 'create'
+        else:
+            raise ValueError('Published release is missing its holiday dependency lock')
+    return outputs
 
 
 def upload(github, version, commit, root):
@@ -121,7 +133,7 @@ def upload(github, version, commit, root):
     github.cli('upload', tag, *(str(path) for path in paths), '--clobber')
 
 
-def publish(github, version, commit):
+def publish(github, version, commit, root):
     tag = f'v{version}'
     github.verify_tag(tag, commit)
     release = github.release(tag)
@@ -130,6 +142,8 @@ def publish(github, version, commit):
     available = {asset['name'] for asset in release['assets'] if asset['size'] > 0}
     if not set(asset_names(version)).issubset(available):
         raise ValueError('Release is missing its frontend archive or checksum')
+    if (root / '.github/scripts/holidays/resolve.py').is_file() and HOLIDAY_LOCK not in available:
+        raise ValueError('Release is missing its holiday dependency lock')
     if release['draft']:
         latest = github.api('releases/latest', missing_ok=True)
         make_latest = latest is None or version_tuple(version) > version_tuple(latest['tag_name'].removeprefix('v'))
@@ -166,7 +180,7 @@ def main():
             upload(github, version, commit, root)
             outputs = {}
         else:
-            outputs = {'url': publish(github, version, commit)}
+            outputs = {'url': publish(github, version, commit, root)}
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             for name, value in outputs.items():

@@ -217,19 +217,11 @@ class ProcessFreeswitchWebhookJob extends SpatieProcessWebhookJob
 
     private function transcribeCall($data)
     {
-        // Is call transcription service enabled for this account
-        $transcriptionService = app(CallTranscriptionService::class);
-        $config = $transcriptionService->getCachedConfig($data['domain_uuid'] ?? null);
-        $isCallTranscriptionServiceEnabled = (bool) ($config['enabled'] ?? false);
-
-        if (!$isCallTranscriptionServiceEnabled) return;
-
-        $shouldTranscribe = $transcriptionService->shouldAutoTranscribe($data['domain_uuid'] ?? null);
-
-        if ($shouldTranscribe) {
+        $domainUuid = $data['domain_uuid'] ?? null;
+        if (app(CallTranscriptionService::class)->shouldAutoTranscribe($domainUuid)) {
             TranscribeCdrJob::dispatch(
                 $data['uuid'],
-                $data['domain_uuid'] ?? null,
+                $domainUuid,
                 $data['options'] ?? []
             );
         }

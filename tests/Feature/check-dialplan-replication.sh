@@ -22,6 +22,7 @@ on_node() {
         $kernel->bootstrap();
         if ($argv[1] === "migrate-catalog") {
             (require database_path("migrations/2026_12_08_000001_create_dialplan_templates.php"))->up();
+            (require database_path("migrations/2026_12_10_000001_add_enabled_to_dialplan_templates.php"))->up();
             return;
         }
         if ($argv[1] === "open-page") {

@@ -113,7 +113,7 @@ class ReleaseTests(unittest.TestCase):
     def test_published_release_is_verification_only(self):
         self.github.release.return_value = metadata(draft=False)
         self.assertEqual(release.prepare(self.github, VERSION, COMMIT, self.root)['mode'], 'published')
-        release.publish(self.github, VERSION, COMMIT)
+        release.publish(self.github, VERSION, COMMIT, self.root)
         self.github.cli.assert_not_called()
 
     def test_upload_replaces_draft_assets(self):
@@ -144,21 +144,21 @@ class ReleaseTests(unittest.TestCase):
                        [{'name': name, 'size': 0} for name in release.asset_names(VERSION)]]:
             self.github.release.return_value = {**metadata(), 'assets': assets}
             with self.assertRaises(ValueError):
-                release.publish(self.github, VERSION, COMMIT)
+                release.publish(self.github, VERSION, COMMIT, self.root)
         self.github.cli.assert_not_called()
 
     def test_new_version_becomes_latest_only_at_publication(self):
-        release.publish(self.github, VERSION, COMMIT)
+        release.publish(self.github, VERSION, COMMIT, self.root)
         self.github.cli.assert_called_once_with('edit', TAG, '--draft=false', '--prerelease=false', '--latest=true')
 
     def test_first_release_becomes_latest(self):
         self.github.api.return_value = None
-        release.publish(self.github, VERSION, COMMIT)
+        release.publish(self.github, VERSION, COMMIT, self.root)
         self.assertEqual(self.github.cli.call_args.args[-1], '--latest=true')
 
     def test_retry_of_older_release_does_not_replace_latest(self):
         self.github.api.return_value = {'tag_name': 'v2.1.10'}
-        release.publish(self.github, VERSION, COMMIT)
+        release.publish(self.github, VERSION, COMMIT, self.root)
         self.assertEqual(self.github.cli.call_args.args[-1], '--latest=false')
 
     def test_tag_verification_resolves_commit(self):
@@ -190,7 +190,7 @@ class ReleaseTests(unittest.TestCase):
         draft = {**metadata(), 'html_url': 'https://github.com/example/fspbx/releases/tag/untagged-example'}
         published = metadata(draft=False)
         self.github.release.side_effect = [draft, published]
-        self.assertEqual(release.publish(self.github, VERSION, COMMIT), published['html_url'])
+        self.assertEqual(release.publish(self.github, VERSION, COMMIT, self.root), published['html_url'])
 
     def test_only_404_is_treated_as_missing(self):
         with patch('release.subprocess.run') as command:
@@ -200,6 +200,27 @@ class ReleaseTests(unittest.TestCase):
                 command.return_value = subprocess.CompletedProcess([], 1, '', message)
                 with self.assertRaises(RuntimeError):
                     release.run('gh', 'api', 'example', missing_ok=True)
+
+    def test_calendar_dependencies_are_selected_once_per_release(self):
+        resolver = self.root / '.github/scripts/holidays/resolve.py'
+        resolver.parent.mkdir(parents=True)
+        resolver.touch()
+        self.github.api.return_value = {}
+        for draft, size, expected in [(True, None, 'create'), (True, 0, 'replace-empty'),
+                                      (True, 123, 'reuse'), (False, 123, 'reuse')]:
+            with self.subTest(draft=draft, size=size):
+                info = metadata(draft=draft)
+                if size is not None:
+                    info['assets'].append({'name': release.HOLIDAY_LOCK, 'size': size})
+                self.github.release.return_value = info
+                self.assertEqual(release.prepare(self.github, VERSION, COMMIT, self.root)['holiday_lock'], expected)
+        self.github.release.return_value = metadata(draft=False)
+        with self.assertRaisesRegex(ValueError, 'missing its holiday dependency lock'):
+            release.prepare(self.github, VERSION, COMMIT, self.root)
+        self.github.release.return_value = metadata()
+        with self.assertRaisesRegex(ValueError, 'missing its holiday dependency lock'):
+            release.publish(self.github, VERSION, COMMIT, self.root)
+        self.github.cli.assert_not_called()
 
     def test_unchanged_push_does_not_contact_github(self):
         (self.root / 'config').mkdir()

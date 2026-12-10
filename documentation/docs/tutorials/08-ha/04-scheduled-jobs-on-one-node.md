@@ -9,7 +9,7 @@ sidebar_position: 4
 
 Manage scheduled-job server selection from **Advanced → System Settings → Scheduled Jobs**. On a redundant installation, the **Job owner** runs shared background jobs while the other server remains on standby.
 
-This selection applies across all accounts to supported jobs, including directory synchronization, Contact Center callbacks, and recording archiving. Keeping one owner prevents the same work from starting on both servers.
+This selection applies across all accounts to supported jobs, including directory synchronization, Contact Center callbacks, recording archiving, and Business Hours holiday calendar rebuilds. Keeping one owner prevents the same work from starting on both servers.
 
 ## Choose the job owner
 
@@ -25,6 +25,12 @@ Open **Advanced → System Settings → Scheduled Jobs** on either server:
 The owner shows **Active on this server**; the other server shows **Standby**. You can make the first selection or request a normal transfer from either server's interface.
 
 See [Scheduled Job Server Setup](/docs/configuration/scheduled-jobs/server-ownership/) for the complete guide to discovery, approval, and status messages.
+
+## Business Hours calendar updates
+
+Run the usual update and migrations on both servers, then refresh both replication subscriptions. Keep the Business Hours tables, `v_dialplans`, and `holiday_calendar_refreshes` in the same subscription in each direction. Once replication is ready, the scheduled job owner rebuilds the dialplans and clears the affected cache files. Syncthing propagates those deletions through the shared `/var/cache/fusionpbx` folder.
+
+If the rollout outlasts the queued job's one-day retry window, or a rebuild fails after retries, run `php artisan business-hours:check-calendars` on both servers after resolving the problem. An unchanged, fully applied calendar exits immediately.
 
 ## Planned maintenance
 

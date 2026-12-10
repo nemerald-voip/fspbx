@@ -15,6 +15,11 @@ class HolidayHourItemOptionsRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['item_uuid' => ['nullable', 'uuid']];
+        return [
+            'item_uuid' => ['nullable', 'uuid'],
+            'business_hour_uuid' => ['nullable', 'uuid'],
+            'country' => ['sometimes', 'required', 'string', 'size:2'],
+            'region' => ['nullable', 'string', 'max:80'],
+        ];
     }
 }

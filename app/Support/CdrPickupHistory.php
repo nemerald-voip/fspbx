@@ -2,9 +2,12 @@
 
 namespace App\Support;
 
-/** Pure parser shared by the legacy importer and native CDR timeline. */
+/** Pickup history shared by CDR ingestion and the call timeline. */
 class CdrPickupHistory
 {
+    public const MAX_RELATED_CHANNELS = 128;
+    public const MAX_FORWARDING_DEPTH = 8;
+
     public static function events(array $variables, array $profiles): array
     {
         $get = static fn (string $key): string => is_scalar($variables[$key] ?? null)

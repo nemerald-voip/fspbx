@@ -161,10 +161,12 @@ class CdrsController extends Controller
 
             $item->callback_timeline = $this->cdrDataService->isCallbackCdr($item);
 
+            $timeline = $this->cdrDataService->buildCallTimeline($item);
+            $item->forceFill($timeline['timing']);
             $item->append(['answer_time', 'end_time']);
 
             // Phone-number steps show the dialed number in the account's national format.
-            $item->call_flow = $this->cdrDataService->buildCallFlowSummary($item)
+            $item->call_flow = $timeline['steps']
                 ->map(function ($row) use ($item) {
                     if (in_array($row['dialplan_app_type'] ?? null, ['inbound_call', 'outbound_call', 'misc_destination'], true)) {
                         $row['destination_number_formatted'] = app(PhoneNumberService::class)->formatForDomain(
@@ -505,7 +507,7 @@ class CdrsController extends Controller
             'showGlobal' => request('filterData.showGlobal') ?? null,
         ];
 
-        return $this->cdrDataService->getData($params);
+        return $this->cdrDataService->getData($params, wholeCallDuration: true);
     }
 
     /**

@@ -517,6 +517,31 @@ class DeviceAuthorizationTest extends TestCase
         $this->postJson('/api/devices/restart', ['devices' => [self::LOCAL]])->assertCreated();
     }
 
+    public function test_extension_restarts_select_registered_phones_by_account_and_extension(): void
+    {
+        $this->withoutMiddleware(\App\Http\Middleware\CheckFusionPBXLogin::class);
+        $local = self::A.'.invalid';
+        $other = self::B.'.invalid';
+        $phones = collect([
+            ['user' => '100@'.$local, 'sip_auth_realm' => $local, 'sip_auth_user' => '100', 'agent' => 'Yealink'],
+            ['user' => '100@'.$other, 'sip_auth_realm' => $other, 'sip_auth_user' => '100', 'agent' => 'Grandstream'],
+            ['user' => '100@'.$local, 'sip_auth_realm' => $local, 'sip_auth_user' => '100', 'agent' => 'Bria'],
+        ]);
+        $esl = $this->mock(FreeswitchEslService::class);
+        $esl->shouldReceive('getAllSipRegistrations')->times(3)->andReturn($phones);
+        $actions = $this->mock(DeviceActionService::class);
+        $actions->shouldReceive('handleDeviceAction')->once()->with($phones[0], 'reboot')->andReturn(true);
+        $actions->shouldReceive('scheduleDeviceActions')->once()->ordered()
+            ->with(Mockery::on(fn ($rows) => $rows->values()->all() === [$phones[0]]), 'reboot')->andReturn(1);
+        $actions->shouldReceive('scheduleDeviceActions')->once()->ordered()
+            ->with(Mockery::on(fn ($rows) => $rows->values()->all() === [$phones[1]]), 'reboot')->andReturn(1);
+
+        $this->postJson('/extensions/'.self::LOCAL.'/send-event-notify')->assertOk();
+        $this->postJson('/extensions/send-event-notify-all', ['scope' => 'global'])->assertOk();
+        $this->permissions('registration_all');
+        $this->postJson('/extensions/send-event-notify-all', ['scope' => 'global', 'extensionIds' => [self::SHARED]])->assertOk();
+    }
+
     public function test_device_commands_do_not_follow_a_foreign_sip_server_on_an_owned_device(): void
     {
         $this->permissions('device_edit');

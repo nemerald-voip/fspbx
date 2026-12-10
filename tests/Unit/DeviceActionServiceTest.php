@@ -4,8 +4,10 @@ namespace Tests\Unit;
 
 use App\Jobs\SendEventNotify;
 use App\Services\DeviceActionService;
+use App\Services\FreeswitchEslService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Tests\TestCase;
 
 class DeviceActionServiceTest extends TestCase
@@ -34,6 +36,24 @@ class DeviceActionServiceTest extends TestCase
             range(0, 468, 12),
             $this->delays()
         );
+    }
+
+    public function test_queued_phone_restart_sends_a_native_esl_command(): void
+    {
+        $command = 'luarun app.lua event_notify internal reboot phone-1@example.test polycom';
+        app(DeviceActionService::class)->handleDeviceAction($this->registration('phone-1', '198.51.100.10'), 'reboot');
+        $job = Queue::pushed(SendEventNotify::class)->sole();
+        $this->assertSame($command, $job->command);
+
+        $esl = $this->mock(FreeswitchEslService::class);
+        $esl->shouldReceive('rawCommand')->once()->with('api '.$command)->andReturn('+OK');
+        $limiter = \Mockery::mock();
+        Redis::shouldReceive('throttle')->once()->with('eventNotify')->andReturn($limiter);
+        $limiter->shouldReceive('allow')->with(50)->andReturnSelf();
+        $limiter->shouldReceive('every')->with(30)->andReturnSelf();
+        $limiter->shouldReceive('then')->andReturnUsing(fn ($run) => $run());
+
+        $job->handle();
     }
 
     public function test_small_site_is_not_queued_behind_large_site(): void

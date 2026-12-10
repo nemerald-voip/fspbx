@@ -73,6 +73,7 @@ use App\Console\Commands\Updates\Update232;
 use App\Console\Commands\Updates\Update233;
 use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
+use App\Console\Commands\Updates\Update236;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0925;
@@ -238,6 +239,7 @@ class UpdateApp extends Command
             '2.3.3' => Update233::class,
             '2.3.4' => Update234::class,
             '2.3.5' => Update235::class,
+            '2.3.6' => Update236::class,
             // Add more versions as needed
         ];
 
@@ -344,6 +346,7 @@ class UpdateApp extends Command
             $this->warn('AI provider tool synchronization could not be queued. Use the Sync Tools action on the AI Agents page after the update.');
         }
 
+        $this->call('business-hours:check-calendars');
         $this->info('Update completed successfully!');
     }
 

@@ -414,15 +414,6 @@ else
     exit 1
 fi
 
-# Copy check_auth.php to public/resources
-cp install/check_auth.php public/resources/check_auth.php
-if [ $? -eq 0 ]; then
-    print_success "check_auth.php copied to public/resources successfully."
-else
-    print_error "Error occurred while copying check_auth.php to public/resources."
-    exit 1
-fi
-
 print_success "Installing FreeSWITCH..."
 bash /var/www/fspbx/install/install_freeswitch.sh --fspbx-install
 if [ $? -eq 0 ]; then

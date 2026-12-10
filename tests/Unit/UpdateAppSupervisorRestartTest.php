@@ -195,6 +195,26 @@ class UpdateAppSupervisorRestartTest extends TestCase
         Process::assertRanTimes($restart, 1);
     }
 
+    public function test_cdr_worker_restarts_once_when_crossing_2_3_6(): void
+    {
+        $this->app->instance('files', $this->createStub(Filesystem::class));
+        $this->app['config']->set('app.version', '2.3.5');
+        $modules = $this->createStub(ProFeaturesService::class);
+        $modules->method('getSupervisorProgramsToRestart')->willReturn([]);
+        $this->app->instance(ProFeaturesService::class, $modules);
+        Process::fake(fn ($process) => $process->command === ['supervisorctl', 'status']
+            ? Process::result(output: "fs-cdr-service RUNNING pid 123\n")
+            : Process::result());
+        $restart = fn ($process) => $process->command === ['supervisorctl', 'restart', 'fs-cdr-service'];
+
+        foreach (['2.3.6', '2.3.6', '2.3.7'] as $release) {
+            file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
+            $this->command()->handle();
+            $this->assertSame($release, config('app.version'));
+            Process::assertRanTimes($restart, 1);
+        }
+    }
+
     public function test_enabled_module_restart_failure_does_not_abort_handle(): void
     {
         $modules = $this->createMock(ProFeaturesService::class);

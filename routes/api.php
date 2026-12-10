@@ -188,6 +188,7 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
     Route::get('/dialplan-templates/data', [DialplanTemplateController::class, 'data'])->name('dialplan-templates.data');
     Route::post('/dialplan-templates', [DialplanTemplateController::class, 'store'])->name('dialplan-templates.store');
     Route::put('/dialplan-templates/{template}', [DialplanTemplateController::class, 'update'])->whereUuid('template')->name('dialplan-templates.update');
+    Route::patch('/dialplan-templates/{template}', [DialplanTemplateController::class, 'updateNewAccountStatus'])->whereUuid('template')->name('dialplan-templates.new-account-status');
     Route::delete('/dialplan-templates/{template}', [DialplanTemplateController::class, 'destroy'])->whereUuid('template')->name('dialplan-templates.destroy');
 
     // Email templates

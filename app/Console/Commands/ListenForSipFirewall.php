@@ -12,18 +12,14 @@ use Throwable;
 class ListenForSipFirewall extends Command
 {
     protected $signature = 'esl:listen-sip-firewall';
-    protected $description = 'Protect the PBX from repeated failed SIP registrations';
+    protected $description = 'Protect the PBX from failed SIP registration and call authentication';
 
     public function handle(FreeswitchEslService $listener, SipFirewall $firewall): int
     {
         // On a cold start systemd can report FreeSWITCH active before its socket accepts connections.
         retry(60, fn () => $listener->connection(), 1000);
         // Use a dedicated subscription. The policy reads live registrations on its own connection.
-        // Positive socket filters are ORed. Only successes lack registration-type.
-        if (!$listener->subscribeToEvents('plain', SipFirewall::EVENTS, [
-            'Event-Subclass' => 'sofia::register',
-            'registration-type' => 'REGISTER',
-        ])) {
+        if (!$listener->subscribeToEvents('plain', SipFirewall::EVENTS)) {
             return self::FAILURE;
         }
         DB::table('v_event_guard_logs')->limit(1)->value('event_guard_log_uuid');
@@ -31,7 +27,7 @@ class ListenForSipFirewall extends Command
         if (getenv('NOTIFY_SOCKET')) {
             (new Process(['systemd-notify', '--ready']))->mustRun();
         }
-        $this->info('FS PBX SIP Firewall is listening for SIP registration results.');
+        $this->info('FS PBX SIP Firewall is listening for SIP registrations and authentication failures.');
 
         $listener->listen(function ($event) use ($firewall) {
             try {

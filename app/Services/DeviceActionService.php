@@ -200,13 +200,13 @@ class DeviceActionService
     {
         switch ($action) {
             case "unregister":
-                return "fs_cli -x 'sofia profile " . $reg['sip_profile_name'] . " flush_inbound_reg " . $reg['user'] . " reboot'";
+                return "sofia profile " . $reg['sip_profile_name'] . " flush_inbound_reg " . $reg['user'] . " reboot";
             
             case "provision":
-                return "fs_cli -x 'luarun app.lua event_notify " . $reg['sip_profile_name'] . " check_sync " . $reg['user'] . " " . $vendor . "'";
+                return "luarun app.lua event_notify " . $reg['sip_profile_name'] . " check_sync " . $reg['user'] . " " . $vendor;
 
             case "reboot":
-                return "fs_cli -x 'luarun app.lua event_notify " . $reg['sip_profile_name'] . " reboot " . $reg['user'] . " " . $vendor . "'";
+                return "luarun app.lua event_notify " . $reg['sip_profile_name'] . " reboot " . $reg['user'] . " " . $vendor;
 
             default:
                 return null; // No valid action, return null

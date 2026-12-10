@@ -42,6 +42,39 @@ class FreeswitchEslSubscriptionTest extends TestCase
         };
     }
 
+    public function test_raw_commands_preserve_queue_rows_and_background_acknowledgements_on_one_connection(): void
+    {
+        $rows = "name|status\nagent-a|Available";
+        $ack = '+OK Job-UUID: 5d1cf67b-9924-42b9-bcc0-e7c791b25aa1';
+        $connection = Mockery::mock();
+        $connection->shouldReceive('connected')->andReturn(true);
+        $service = $this->service($connection);
+
+        foreach ([
+            ['api callcenter_config agent list', $rows."\n", null, $rows],
+            ['bgapi reloadxml', null, $ack, $ack],
+            ['api callcenter_config queue reload absent', "-ERR Queue not found\n", null, '-ERR Queue not found'],
+        ] as [$command, $body, $header, $expected]) {
+            $reply = Mockery::mock();
+            $reply->shouldReceive('getBody')->andReturn($body);
+            $reply->shouldReceive('getHeader')->with('Reply-Text')->andReturn($header);
+            $connection->shouldReceive('sendRecv')->once()->ordered()->with($command)->andReturn($reply);
+            $this->assertSame($expected, $service->rawCommand($command));
+        }
+    }
+
+    public function test_raw_commands_skip_a_disconnected_socket_and_reject_multiline_input(): void
+    {
+        $connection = Mockery::mock();
+        $connection->shouldReceive('connected')->once()->andReturn(false);
+        $connection->shouldNotReceive('sendRecv');
+        $service = $this->service($connection);
+        $this->assertNull($service->rawCommand('api switchname'));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $service->rawCommand("api switchname\napi status");
+    }
+
     public function test_direction_filter_is_acknowledged_before_subscription_on_each_connection(): void
     {
         // Each connection gets its own filters; reusing the PHP service type

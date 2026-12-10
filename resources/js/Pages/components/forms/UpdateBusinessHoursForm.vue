@@ -301,13 +301,10 @@
             </template>
         </Vueform>
 
-        <UpdateHolidayHourModal :show="showUpdateHolidayModal" :options="holidayItemOptions"
-            @close="showUpdateHolidayModal = false"
+        <HolidayHourModal v-if="showAddHolidayModal || showUpdateHolidayModal" :show="true"
+            :options="holidayItemOptions" :business-hour-uuid="options.item.uuid"
+            @close="showAddHolidayModal = false; showUpdateHolidayModal = false"
             @error="emitErrorToParentFromChild" @success="emitSuccessToParentFromChild" @refresh-data="getHolidays" />
-
-        <CreateHolidayHourModal :show="showAddHolidayModal" :options="holidayItemOptions"
-            :business_hour_uuid="options.item.uuid" @close="showAddHolidayModal = false" @error="emitErrorToParentFromChild"
-            @success="emitSuccessToParentFromChild" @refresh-data="getHolidays" />
 
         <ConfirmationModal :show="showDeleteConfirmationModal" @close="showDeleteConfirmationModal = false"
             @confirm="confirmDeleteAction" :header="$t('Confirm Deletion')" :loading="isDeleteHolidayLoading"
@@ -321,8 +318,7 @@
 import { ref } from "vue";
 import { trans } from "@i18n";
 import HolidayTable from "./../HolidayTable.vue";
-import CreateHolidayHourModal from "./../modal/CreateHolidayHourModal.vue"
-import UpdateHolidayHourModal from "./../modal/UpdateHolidayHourModal.vue"
+import HolidayHourModal from "./../modal/UpdateHolidayHourModal.vue"
 import ConfirmationModal from "./../modal/ConfirmationModal.vue";
 import { ClipboardDocumentIcon } from "@heroicons/vue/24/outline";
 

@@ -545,17 +545,15 @@ const journey = computed(() => {
     };
 
     add('routing', 0, steps[0].at);
-    let talked = false;
     steps.forEach((step, index) => {
         const until = index + 1 < steps.length ? steps[index + 1].at : total;
         // A phone that rang and was then answered spends its first part ringing.
-        if (step.kind === 'talking' && !talked && answeredAt !== null && answeredAt > step.at && answeredAt < until) {
-            add('ringing', step.at, answeredAt);
+        if (step.kind === 'talking' && answeredAt !== null && answeredAt > step.at) {
+            add('ringing', step.at, Math.min(answeredAt, until));
             add('talking', answeredAt, until);
         } else {
             add(step.kind, step.at, until);
         }
-        if (step.kind === 'talking') talked = true;
     });
 
     const labels = {

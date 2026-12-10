@@ -6,6 +6,7 @@ use App\Console\Commands\Updates\Update213;
 use App\Http\Controllers\DialplanTemplateController;
 use App\Models\DialplanTemplate;
 use App\Models\Domain;
+use App\Models\User;
 use App\Services\DialplanProvisioningService;
 use App\Services\DialplanService;
 use App\Services\DialplanTemplateCatalog;
@@ -24,6 +25,7 @@ class DialplanTemplatesTest extends TestCase
     private string $directory;
     private const TENANT = '020_domain-variables.xml';
     private const SHARED = '018_global-variables.xml';
+    private const STATUS_MIGRATION = 'migrations/2026_12_10_000001_add_enabled_to_dialplan_templates.php';
 
     protected function setUp(): void
     {
@@ -55,6 +57,7 @@ class DialplanTemplatesTest extends TestCase
     private function migrate(): void
     {
         (require database_path('migrations/2026_12_08_000001_create_dialplan_templates.php'))->up();
+        (require database_path(self::STATUS_MIGRATION))->up();
     }
 
     private function domain(): Domain
@@ -298,6 +301,62 @@ class DialplanTemplatesTest extends TestCase
         $this->assertSame($orders->sort()->values()->all(), $orders->all());
     }
 
+    public function test_default_template_flag_applies_to_new_accounts_and_survives_a_refresh(): void
+    {
+        // Upgrade a populated catalog, including an account created before the flag existed.
+        (require database_path('migrations/2026_12_08_000001_create_dialplan_templates.php'))->up();
+        $service = app(DialplanProvisioningService::class);
+        $existing = $this->domain();
+        $service->bootstrapForDomain($existing);
+        $migration = require database_path(self::STATUS_MIGRATION);
+        $migration->up();
+        $default = DialplanTemplate::where('name', 'domain-variables')->sole();
+        $this->assertTrue($default->enabled);
+        $this->actingAs((new User)->forceFill(['user_uuid' => (string) Str::uuid(), 'domain_uuid' => $existing->domain_uuid]));
+        $this->withSession(['user.groups' => [(object) ['group_name' => 'superadmin', 'group_level' => 80]], 'domain.language.code' => 'en-us']);
+        $url = route('dialplan-templates.new-account-status', $default);
+        $this->patchJson($url, ['enabled' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('enabled');
+        $this->patchJson($url, ['enabled' => false, 'content' => 'ignored'])->assertOk()->assertJsonPath('enabled', false);
+        $migration->up();
+        $this->assertFalse($default->refresh()->enabled);
+        $this->assertSame($this->source(self::TENANT), $default->refresh()->content);
+        $this->artisan('dialplan:templates:seed')->assertSuccessful();
+        $this->getJson(route('dialplan-templates.data', ['filter' => ['name' => 'domain-variables']]))
+            ->assertOk()->assertJsonPath('data.0.enabled', false);
+
+        $next = $this->domain();
+        $service->bootstrapForDomain($next);
+        $route = ['app_uuid' => $default->template_key];
+        $this->assertDatabaseMissing('v_dialplans', $route + ['domain_uuid' => $next->domain_uuid]);
+        $this->assertDatabaseHas('v_dialplans', $route + ['domain_uuid' => $existing->domain_uuid]);
+        $this->assertDatabaseHas('v_dialplans', ['domain_uuid' => $next->domain_uuid, 'dialplan_name' => 'group-intercept']);
+
+        $this->postJson(route('dialplan-templates.store'), [
+            'base_template_key' => $default->template_key, 'name' => 'Custom variables',
+            'content' => str_replace('name="domain-variables"', 'name="custom-variables"', $default->content),
+        ])->assertOk();
+        $custom = DialplanTemplate::where('type', 'custom')->sole();
+        $this->patchJson(route('dialplan-templates.new-account-status', $custom), ['enabled' => false])->assertForbidden();
+        $overridden = $this->domain();
+        $service->bootstrapForDomain($overridden);
+        $this->assertDatabaseHas('v_dialplans', $route + ['domain_uuid' => $overridden->domain_uuid, 'dialplan_name' => 'custom-variables']);
+        $this->deleteJson(route('dialplan-templates.destroy', $custom))->assertOk();
+        $this->assertFalse(app(DialplanTemplateCatalog::class)->effective()->contains('template_key', $default->template_key));
+
+        $this->patchJson($url, ['enabled' => true])->assertOk()->assertJsonPath('enabled', true);
+        $restored = $this->domain();
+        $service->bootstrapForDomain($restored);
+        $this->assertDatabaseHas('v_dialplans', $route + ['domain_uuid' => $restored->domain_uuid, 'dialplan_name' => 'domain-variables']);
+        $this->assertDatabaseMissing('v_dialplans', $route + ['domain_uuid' => $next->domain_uuid]);
+
+        app(InstallSchema::class)->ensureUsersSchema();
+        $this->withSession(['user.groups' => []]);
+        $this->patchJson($url, ['enabled' => false])->assertForbidden();
+        $this->assertTrue($default->refresh()->enabled);
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('dialplan_templates', 'enabled'));
+    }
+
     public function test_custom_identity_and_read_only_default(): void
     {
         $this->migrate();
@@ -312,10 +371,10 @@ class DialplanTemplatesTest extends TestCase
             'dialplan_order' => 12,
             'content' => str_replace(' app_uuid="'.$default->template_key.'"', '', $default->content),
         ]);
-        $this->assertSame(204, $controller->store($request, $catalog)->getStatusCode());
+        $this->assertSame(200, $controller->store($request, $catalog)->getStatusCode());
         $custom = DialplanTemplate::where('type', 'custom')->sole();
         $this->assertSame($default->template_key, $custom->template_key);
-        $this->assertSame(204, $controller->update(Request::create('/', 'PUT', [
+        $this->assertSame(200, $controller->update(Request::create('/', 'PUT', [
             'name' => 'Office variables', 'dialplan_order' => 0, 'content' => $custom->content,
         ]), $catalog, $custom)->getStatusCode());
         $this->artisan('dialplan:templates:seed')->assertSuccessful();
@@ -334,10 +393,10 @@ class DialplanTemplatesTest extends TestCase
         $this->assertSame(33, $controller->data(Request::create('/', 'GET'))->total());
         $this->artisan('dialplan:templates:seed', ['--dedupe-only' => true])->assertSuccessful();
         $this->assertSame($custom->getKey(), DialplanTemplate::where('type', 'custom')->sole()->getKey());
-        $this->assertSame(204, $controller->destroy($custom)->getStatusCode());
+        $this->assertSame(200, $controller->destroy($custom)->getStatusCode());
         $this->assertDatabaseMissing('dialplan_templates', ['template_uuid' => $custom->getKey()]);
         $this->assertSame(32, $controller->data(Request::create('/', 'GET'))->total());
-        $this->assertSame(204, $controller->store($request, $catalog)->getStatusCode());
+        $this->assertSame(200, $controller->store($request, $catalog)->getStatusCode());
         $this->assertNotSame($custom->getKey(), DialplanTemplate::where('type', 'custom')->sole()->getKey());
         try {
             $controller->update($request, $catalog, $default);

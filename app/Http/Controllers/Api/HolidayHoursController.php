@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\BusinessHour;
+use App\Services\HolidayCalendar;
 use Illuminate\Support\Facades\DB;
 use App\Models\BusinessHourHoliday;
 use App\Http\Controllers\Controller;
@@ -72,10 +73,12 @@ class HolidayHoursController extends Controller
         DB::beginTransaction();
 
         try {
+            $calendar = $this->calendarAttributes($data);
             $holiday = BusinessHourHoliday::create([
+                ...$calendar,
                 'business_hour_uuid'  => $data['business_hour_uuid'],
                 'holiday_type'        => $data['holiday_type'],
-                'description'         => $data['description'] ?? null,
+                'description'         => $calendar['description'] ?? $data['description'],
                 'start_date'          => $data['start_date'] ?? null,
                 'end_date'            => $data['end_date'] ?? null,
                 'start_time'          => $data['start_time'] ?? null,
@@ -130,9 +133,11 @@ class HolidayHoursController extends Controller
         try {
             DB::beginTransaction();
 
+            $calendar = $this->calendarAttributes($data, $holiday_hour->calendar);
             $holiday_hour->update([
+                ...$calendar,
                 'holiday_type'       => $data['holiday_type'],
-                'description'        => $data['description'] ?? null,
+                'description'        => $calendar['description'] ?? $data['description'],
                 'start_date'         => $data['start_date']   ?? null,
                 'end_date'           => $data['end_date']     ?? null,
                 'start_time'         => $data['start_time']   ?? null,
@@ -165,12 +170,34 @@ class HolidayHoursController extends Controller
         }
     }
 
+    private function calendarAttributes(array $data, ?array $previous = null): array
+    {
+        if ($data['holiday_type'] !== 'public_holiday_calendar') {
+            return $previous ? ['calendar' => null] : [];
+        }
+        $catalog = app(HolidayCalendar::class);
+        if (! $catalog->storageReady()) {
+            throw ValidationException::withMessages(['holiday_type' => __('Public holiday calendars are waiting for database setup or replication.')]);
+        }
+        $selection = $catalog->selection($data, $previous);
+
+        return ['calendar' => $selection, 'description' => $catalog->title($selection)];
+    }
+
     public function getItemOptions(HolidayHourItemOptionsRequest $request)
     {
         $item = $this->model;
         if ($request->filled('item_uuid')) {
             $item = BusinessHourHoliday::findOrFail($request->validated('item_uuid'));
             abort_unless($item->businessHour()->value('domain_uuid') === session('domain_uuid'), 404);
+        }
+
+        $catalog = app(HolidayCalendar::class);
+        if ($request->has('country')) {
+            $businessHour = BusinessHour::where('domain_uuid', session('domain_uuid'))->findOrFail(
+                $item->business_hour_uuid ?? $request->validated('business_hour_uuid')
+            );
+            return response()->json($catalog->options($request->validated('country'), $request->validated('region'), $businessHour->timezone ?? config('app.timezone')));
         }
 
         try {
@@ -194,6 +221,8 @@ class HolidayHoursController extends Controller
                 'item' => $item,
                 'routes' => $routes,
                 'routing_types' => $routingTypes,
+                'countries' => $catalog->countries(),
+                'calendar_options' => route('holiday-hours.item.options'),
             ]);
         } catch (\Exception $e) {
             // Log the error message

@@ -22,6 +22,7 @@ class DialplanTemplateController extends Controller
         return Inertia::render('DialplanTemplates', [
             'routes' => ['data' => route('dialplan-templates.data'), 'store' => route('dialplan-templates.store')],
             'permissions' => ['manage' => true],
+            'pagination' => ['per_page' => fspbx_pagination_per_page(), 'per_page_options' => fspbx_pagination_options()],
         ]);
     }
 
@@ -35,6 +36,7 @@ class DialplanTemplateController extends Controller
             ->through(fn ($row) => [
                 'name' => $row->name, 'dialplan_order' => $row->dialplan_order, 'type' => $row->type,
                 'content' => $row->content, 'template_key' => $row->template_key,
+                'enabled' => $row->enabled ?? true,
                 'uuid' => $row->getKey(), 'url' => route('dialplan-templates.update', $row),
             ]);
     }
@@ -47,6 +49,17 @@ class DialplanTemplateController extends Controller
     public function update(Request $request, DialplanTemplateCatalog $catalog, DialplanTemplate $template)
     {
         return $this->save($request, $catalog, $template);
+    }
+
+    public function updateNewAccountStatus(Request $request, DialplanTemplate $template)
+    {
+        abort_unless(isSuperAdmin() && $template->type === 'default', 403);
+        abort_if($template->enabled === null, 503, __('Run the pending database migrations to use dialplan templates.'));
+        $request->validate(['enabled' => ['required', 'boolean']]);
+        $template->enabled = $request->boolean('enabled');
+        $template->save();
+
+        return response()->json(['enabled' => $template->enabled]);
     }
 
     private function save(Request $request, DialplanTemplateCatalog $catalog, DialplanTemplate $template)
@@ -89,7 +102,7 @@ class DialplanTemplateController extends Controller
             'type' => 'custom',
             'template_key' => $key ?? (string) Str::uuid(),
         ])->save();
-        return response()->noContent();
+        return response()->json(['messages' => ['success' => [__('Template saved.')]]]);
     }
 
     public function destroy(DialplanTemplate $template)
@@ -97,6 +110,6 @@ class DialplanTemplateController extends Controller
         abort_unless(isSuperAdmin() && $template->type === 'custom', 403);
         app(DialplanTemplateCatalog::class)->ensureSeeded();
         DialplanTemplate::where('type', 'custom')->where('template_key', $template->template_key)->delete();
-        return response()->noContent();
+        return response()->json(['messages' => ['success' => [__('Template deleted.')]]]);
     }
 }

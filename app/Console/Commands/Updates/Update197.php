@@ -9,14 +9,11 @@ use App\Models\MenuItem;
 use App\Models\Permissions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class Update197
 {
-    private const PUBLIC_REPOSITORY_RAW_URL = 'https://raw.githubusercontent.com/nemerald-voip/fusionpbx/master/';
-
     private const LEGACY_GRANDSTREAM_WAVE_DIRECTORIES = [
         'app/gswave',
         'resources/templates/provision/grandstream/gswave',
@@ -139,10 +136,6 @@ class Update197
     public function apply(): bool
     {
         try {
-            if (! $this->downloadAndReplaceFile('resources/check_auth.php')) {
-                return false;
-            }
-
             $updated = MenuItem::query()
                 ->where('menu_item_link', '/core/menu/menu.php')
                 ->update(['menu_item_link' => '/menus']);
@@ -459,45 +452,6 @@ class Update197
             echo "Removed {$removed} legacy Upgrade web file(s).\n";
         } elseif ($warnings === 0) {
             echo "Legacy Upgrade web files were already absent.\n";
-        }
-    }
-
-    private function downloadAndReplaceFile(string $fileName): bool
-    {
-        try {
-            $filePath = public_path($fileName);
-            $response = Http::timeout(30)->get(self::PUBLIC_REPOSITORY_RAW_URL.$fileName);
-
-            if (! $response->successful()) {
-                echo "Error downloading {$fileName}. Status Code: {$response->status()}\n";
-
-                return false;
-            }
-
-            $body = $response->body();
-
-            if (trim($body) === '') {
-                echo "Error downloading {$fileName}. Downloaded file was empty.\n";
-
-                return false;
-            }
-
-            File::ensureDirectoryExists(dirname($filePath));
-            $bytesWritten = File::put($filePath, $body);
-
-            if ($bytesWritten === false || $bytesWritten === 0) {
-                echo "Error replacing {$fileName}. No content was written to {$filePath}.\n";
-
-                return false;
-            }
-
-            echo "{$fileName} file downloaded and replaced successfully.\n";
-
-            return true;
-        } catch (Throwable $exception) {
-            echo "Error downloading {$fileName}: {$exception->getMessage()}\n";
-
-            return false;
         }
     }
 }

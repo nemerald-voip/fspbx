@@ -106,7 +106,7 @@ class ExportCdrs implements ShouldQueue
             $params['paginate'] = 0;
 
             // Stream results (LazyCollection) – this will include ALL rows matching filters
-            $cdrs = $cdrDataService->getData($params);
+            $cdrs = $cdrDataService->getData($params, wholeCallDuration: true);
 
             // Generate a unique filename
             $uniqueFilename = Str::uuid() . '.csv';

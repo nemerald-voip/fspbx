@@ -68,6 +68,26 @@ class FreeswitchEslService
         }
     }
 
+    /** Send one ESL command, preserving API bodies and background job acknowledgements. */
+    public function rawCommand(string $command): ?string
+    {
+        if (strpbrk($command, "\r\n\0") !== false) {
+            throw new \InvalidArgumentException('Expected a single FreeSWITCH command.');
+        }
+
+        if (! $this->isConnected()) {
+            return null;
+        }
+
+        $reply = $this->conn->sendRecv($command);
+        if (! $reply) {
+            return null;
+        }
+
+        $body = (string) $reply->getBody();
+        return trim($body !== '' ? $body : (string) $reply->getHeader('Reply-Text'));
+    }
+
     public function executeCommand($cmd, $disconnect = true)
     {
         try {
@@ -170,7 +190,7 @@ class FreeswitchEslService
             $cmd = "sofia xmlstatus profile '" . $sip_profile['sip_profile_name'] . "' reg";
             $xml = $this->executeCommand($cmd, $disconnect = false); // Do not disconnect after each command
 
-            if ($xml) {
+            if ($xml instanceof \SimpleXMLElement && isset($xml->registrations)) {
                 foreach ($xml->registrations->registration as $registration) {
                     $contactData = $addressResolver->resolve(
                         (string) $registration->contact,

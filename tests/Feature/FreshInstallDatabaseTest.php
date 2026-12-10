@@ -147,6 +147,9 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertSame(['dialplan_view'], $dialplanGrants['admin']->pluck('permission_name')->all());
         $this->assertEqualsCanonicalizing($dialplanPermissions, $dialplanGrants['superadmin']->pluck('permission_name')->all());
         app(DatabaseSeeder::class)->createDefaultSettings();
+        $this->assertDatabaseMissing('v_default_settings', [
+            'default_setting_category' => 'cdr', 'default_setting_subcategory' => 'format',
+        ]);
         $this->artisan('menu:create-fspbx')->assertSuccessful();
         $this->assertDatabaseCount('v_menus', 1);
         $menuUuid = DB::table('v_menus')->where('menu_name', 'fspbx')->sole()->menu_uuid;
@@ -180,7 +183,7 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertEqualsCanonicalizing($groupPermissions, $groupGrants['superadmin']->pluck('permission_name')->all());
         $this->assertGreaterThan(150, DB::table('v_languages')->count());
         $this->assertGreaterThan(240, DB::table('v_countries')->count());
-        $this->assertDatabaseHas('v_default_settings', ['default_setting_category' => 'theme']);
+        $this->assertDatabaseMissing('v_default_settings', ['default_setting_category' => 'theme']);
         $this->assertDatabaseHas('v_default_settings', [
             'default_setting_category' => 'domain', 'default_setting_subcategory' => 'time_format',
             'default_setting_value' => '12h', 'default_setting_enabled' => true,
@@ -281,6 +284,7 @@ class FreshInstallDatabaseTest extends TestCase
         $this->app->useStoragePath($lab.'/storage');
         $this->app->usePublicPath($lab.'/public');
         (require database_path('migrations/2026_12_08_000001_create_dialplan_templates.php'))->up();
+        (require database_path('migrations/2026_12_10_000001_add_enabled_to_dialplan_templates.php'))->up();
         $dialplans = app(DialplanProvisioningService::class);
         $this->partialMock(DialplanService::class)->shouldReceive('clearDialplanCache')->andReturnNull();
         $dialplans->installShared($domain);

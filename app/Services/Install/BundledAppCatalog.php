@@ -37,6 +37,7 @@ class BundledAppCatalog
             public_path('core/user_settings/app_config.php'),
             public_path('core/default_settings/app_config.php'),
             public_path('core/domain_settings/app_config.php'),
+            public_path('themes/default/app_config.php'),
         ]);
         foreach ($paths as $path) {
             $x = count($apps);

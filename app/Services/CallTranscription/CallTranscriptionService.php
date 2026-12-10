@@ -94,10 +94,8 @@ class CallTranscriptionService
 
     public function shouldAutoTranscribe(?string $domainUuid): bool
     {
-        $cfg = $this->transcriptionConfigCached($domainUuid);
-        return array_key_exists('auto_transcribe', $cfg)
-            ? (bool) $cfg['auto_transcribe']
-            : false;
+        $config = $this->getCachedConfig($domainUuid);
+        return ! empty($config['enabled']) && ! empty($config['auto_transcribe']);
     }
 
     public function emailDeliveryConfig(?string $domainUuid): array

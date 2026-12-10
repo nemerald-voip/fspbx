@@ -46,8 +46,8 @@ class SipFirewall
             $this->rememberRegistration($ip);
             return;
         }
-        // Sofia also emits register_failure for rejected INVITEs.
-        if ($subclass !== 'sofia::register_failure' || $header('registration-type') !== 'REGISTER') {
+        // Sofia reports rejected call and registration credentials through the same event.
+        if ($subclass !== 'sofia::register_failure' || !in_array($header('registration-type'), ['REGISTER', 'INVITE'], true)) {
             return;
         }
         if (Cache::has("sip-firewall:registered:$ip")) {
@@ -60,14 +60,18 @@ class SipFirewall
             return;
         }
 
-        // This node's single listener owns the rolling window. Cache survives worker restarts.
+        $host = $header('to-host');
+        $directToIp = (bool) filter_var(trim($host, '[]'), FILTER_VALIDATE_IP);
         $key = "sip-firewall:failures:$ip";
-        $attempts = array_filter(Cache::get($key, []), fn ($time) => $time > $now - self::WINDOW);
-        $attempts[] = $occurred;
-        $attempts = array_slice($attempts, -self::THRESHOLD);
-        Cache::put($key, $attempts, self::WINDOW);
-        if (count($attempts) < self::THRESHOLD) {
-            return;
+        if (!$directToIp) {
+            // This node's single listener owns the rolling window. Cache survives worker restarts.
+            $attempts = array_filter(Cache::get($key, []), fn ($time) => $time > $now - self::WINDOW);
+            $attempts[] = $occurred;
+            $attempts = array_slice($attempts, -self::THRESHOLD);
+            Cache::put($key, $attempts, self::WINDOW);
+            if (count($attempts) < self::THRESHOLD) {
+                return;
+            }
         }
 
         if ($this->allowedByAcl($ip) || UserLog::where('remote_address', $ip)->where('result', 'success')
@@ -83,8 +87,7 @@ class SipFirewall
             return;
         }
 
-        $host = $header('to-host');
-        $chain = filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) ? 'sip-auth-ip' : 'sip-auth-fail';
+        $chain = $directToIp ? 'sip-auth-ip' : 'sip-auth-fail';
         $this->rules->block($ip, $chain, [
             'event_guard_log_uuid' => (string) Str::uuid(),
             'hostname' => gethostname(),

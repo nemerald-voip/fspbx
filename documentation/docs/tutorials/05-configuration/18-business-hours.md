@@ -25,7 +25,15 @@ After you save, the schedule opens for editing. Select **Holidays** and click **
 1. For a one-off closure, choose **Single Date**, enter a **Holiday Description**, and select the **Date**. Leave the times empty for a full-day closure. For an early closure, enter both **Start Time** and **End Time** for the period you want to override.
 2. Set **Choose Action** to **Voicemail**, select the Reception mailbox as **Target**, and click **Save**.
 
-Use **Date Range** for a closure spanning several dates. The holiday picker also offers named US, Canadian, and UK holidays and a **Recurring Pattern** option.
+Use **Date Range** for a closure spanning several dates. Use **Recurring Pattern** to define your own repeating closure, such as December 25 every year.
+
+### Use a public holiday calendar
+
+Choose **Public Holiday Calendar**, select a country, and optionally select a state or region. Choose **All public holidays** to follow the whole calendar, or **Choose holidays** to follow individual holidays each year. Select a preview year to check the dates and local hours, then choose the destination and save.
+
+Calendars use the holiday's actual date. For example, selecting US Christmas covers December 25 each year, including years when it falls on a weekend. For a separate office closure on the preceding Friday, add a **Single Date** rule.
+
+Each FS PBX release includes the latest Vacanza calendar available when the release is built. After the update's background rebuild finishes, saved selections follow corrected dates and new years. **All public holidays** also picks up holidays added to your country or region. A manual holiday takes priority when its hours overlap a public calendar. Existing US, Canadian, and UK holiday presets retain their original recurrence rules.
 
 ## Connect and test the main number
 

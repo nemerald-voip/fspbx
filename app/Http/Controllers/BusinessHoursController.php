@@ -13,6 +13,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use App\Services\CallRoutingOptionsService;
+use App\Services\HolidayCalendar;
+use App\Services\FreeswitchEslService;
 use App\Http\Requests\BulkDeleteBusinessHoursRequest;
 use App\Http\Requests\DuplicateBusinessHoursRequest;
 use App\Http\Requests\BusinessHoursItemOptionsRequest;
@@ -394,7 +396,24 @@ class BusinessHoursController extends Controller
      */
     public function generateDialPlanXML(BusinessHour $businessHour): void
     {
-        // logger($businessHour);
+        $context = DB::transaction(function () use ($businessHour) {
+            $locked = $businessHour->exists
+                ? BusinessHour::whereKey($businessHour->uuid)->lockForUpdate()->firstOrFail()
+                : $businessHour;
+            $context = $this->persistDialplan($locked, session('domain_name') ?? $locked->context, false);
+            $businessHour->dialplan_uuid = $locked->dialplan_uuid;
+            return $context;
+        });
+
+        DB::afterCommit(function () use ($context) {
+            FusionCache::clear('dialplan:' . $context);
+            app(FreeswitchEslService::class)->rawCommand('bgapi reloadxml');
+        });
+    }
+
+    /** The caller locks the schedule before rendering. Return the changed dialplan context. */
+    public function persistDialplan(BusinessHour $businessHour, string $domainName, bool $onlyChanged, ?HolidayCalendar $catalog = null): ?string
+    {
         // Keep the existing UUID when recreating a missing dialplan.
         if (! $businessHour->dialplan_uuid) {
             $businessHour->dialplan_uuid = (string) Str::uuid();
@@ -404,6 +423,8 @@ class BusinessHoursController extends Controller
         // Data to pass to the Blade template
         $data = [
             'businessHour' => $businessHour,
+            'domainName' => $domainName,
+            'catalog' => $catalog,
         ];
 
         // Render the Blade template and get the XML content as a string
@@ -421,7 +442,9 @@ class BusinessHoursController extends Controller
 
         $dom = new \DOMDocument();
         $dom->preserveWhiteSpace = false;  // Removes extra spaces
-        $dom->loadXML($xml);
+        if (! $dom->loadXML($xml, LIBXML_NONET)) {
+            throw new \RuntimeException('Invalid Business Hours dialplan XML.');
+        }
         $dom->formatOutput = true;         // Formats XML properly
         $xml = $dom->saveXML($dom->documentElement);
 
@@ -430,6 +453,10 @@ class BusinessHoursController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'dialplan_uuid' => [__('The selected value is invalid.')],
             ]);
+        }
+
+        if ($onlyChanged && $dialPlan && $dialPlan->dialplan_xml === $xml) {
+            return null;
         }
 
         if (!$dialPlan) {
@@ -452,25 +479,18 @@ class BusinessHoursController extends Controller
             $dialPlan->insert_user = Session::get('user_uuid');
         } else {
             $dialPlan->dialplan_xml = $xml;
-            $dialPlan->dialplan_name = $businessHour->name;
-            $dialPlan->dialplan_number = $businessHour->extension;
-            $dialPlan->dialplan_description = $businessHour->description;
             $dialPlan->update_date = date('Y-m-d H:i:s');
-            $dialPlan->update_user = Session::get('user_uuid');
+            if (! $onlyChanged) {
+                $dialPlan->dialplan_name = $businessHour->name;
+                $dialPlan->dialplan_number = $businessHour->extension;
+                $dialPlan->dialplan_description = $businessHour->description;
+                $dialPlan->update_user = Session::get('user_uuid');
+            }
         }
 
         $dialPlan->save();
 
-        // reload XML in FreeSWITCH
-        $fp = event_socket_create(
-            config('eventsocket.ip'),
-            config('eventsocket.port'),
-            config('eventsocket.password')
-        );
-        event_socket_request($fp, 'bgapi reloadxml');
-
-        // clear FS PBX cache for this context
-        FusionCache::clear('dialplan:' . $dialPlan->dialplan_context);
+        return $dialPlan->dialplan_context ?? $domainName;
     }
 
 
@@ -601,12 +621,7 @@ class BusinessHoursController extends Controller
             }
 
             // 7) Tell FreeSWITCH to reload XML
-            $fp = event_socket_create(
-                config('eventsocket.ip'),
-                config('eventsocket.port'),
-                config('eventsocket.password')
-            );
-            event_socket_request($fp, 'bgapi reloadxml');
+            app(FreeswitchEslService::class)->rawCommand('bgapi reloadxml');
 
             DB::commit();
 

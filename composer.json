@@ -61,13 +61,9 @@
         },
         "files": [
             "app/helpers.php",
-            "public/resources/classes/cache.php",
-            "public/resources/classes/event_socket.php",
-            "public/resources/tcpdf/tcpdf.php",
-            "public/resources/fpdi/fpdi.php"
+            "app/Support/legacy_autoload.php"
         ],
         "exclude-from-classmap": [
-            "app/Console/Daemons/cdr_import.php",
             "Modules/*/vendor/"
         ]
     },

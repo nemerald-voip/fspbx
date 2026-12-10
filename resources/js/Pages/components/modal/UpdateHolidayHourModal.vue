@@ -19,6 +19,10 @@
                             <Vueform ref="form$" :endpoint="submitForm" @success="handleSuccess" @error="handleError"
                                 @mounted="form => form.disableValidation()"
                                 @response="showServerFormErrors" :display-errors="false" :default="{
+                                    country: saved?.country,
+                                    region: saved?.region,
+                                    mode: saved?.mode ?? 'all',
+                                    holiday_ids: Object.keys(saved?.holidays ?? {}),
                                     holiday_type: options.item.holiday_type,
                                     description: options.item.description,
                                     start_date: options.item.start_date,
@@ -57,37 +61,56 @@
                                         )
                                         ?? null
                                 }">
-                                <StaticElement name="h4" tag="h4" :content="$t('Update Holiday')" />
-                                <SelectElement name="holiday_type" :items="[
-                                    {
-                                        value: 'us_holiday',
-                                        label: trans('US Holiday'),
-                                    },
-                                    {
-                                        value: 'ca_holiday',
-                                        label: trans('Canadian Holiday'),
-                                    },
-                                    {
-                                        value: 'uk_holiday',
-                                        label: trans('UK Holiday'),
-                                    },
-                                    {
-                                        value: 'single_date',
-                                        label: trans('Single Date'),
-                                    },
-                                    {
-                                        value: 'date_range',
-                                        label: trans('Date Range'),
-                                    },
-                                    {
-                                        value: 'recurring_pattern',
-                                        label: trans('Recurring Pattern'),
-                                    },
-                                ]" :search="true" :native="false" :label="$t('Holiday Type')" input-type="search"
+                                <StaticElement name="h4" tag="h4" :content="options.item.uuid ? $t('Update Holiday') : $t('Add New Holiday')" />
+                                <SelectElement name="holiday_type" :items="types" :search="true" :native="false" :label="$t('Holiday Type')" input-type="search"
                                     @change="handleHolidayTypeChange" autocomplete="off"
                                     :placeholder="$t('Select Holiday Type')" :floating="false" />
 
 
+                                <SelectElement name="country" :items="options.countries" :search="true" :native="false"
+                                    :label="$t('Country')" :floating="false" :conditions="calendarType" @change="countryChanged" />
+                                <SelectElement name="region" :items="calendar?.regions ?? []" :search="true" :native="false"
+                                    :label="$t('State or region')" :placeholder="$t('National calendar')" :floating="false"
+                                    :conditions="[...calendarType, () => Boolean(calendar?.regions.length)]" @change="regionChanged" />
+                                <RadiogroupElement name="mode" :label="$t('Holidays to include')" :conditions="calendarType"
+                                    :items="{ all: $t('All public holidays'), selected: $t('Choose holidays') }"
+                                    :description="$t('Selections apply each year on the actual holiday dates.')" />
+                                <CheckboxgroupElement name="holiday_ids" :label="$t('Holidays to include each year')" :items="holidayChoices"
+                                    :conditions="[...calendarType, ['mode', 'selected']]" />
+                                <StaticElement name="calendar_preview" :conditions="calendarType">
+                                    <section v-if="country" class="rounded-md border border-gray-200 p-3" aria-live="polite">
+                                        <div class="flex items-center justify-between gap-3">
+                                            <h4 class="font-semibold text-gray-900">{{ $t('Calendar preview') }}</h4>
+                                            <select v-if="years.length" v-model.number="previewYear" :aria-label="$t('Preview year')"
+                                                class="rounded-md border-gray-300 py-1 text-sm">
+                                                <option v-for="year in years" :key="year" :value="year">{{ year }}</option>
+                                            </select>
+                                        </div>
+                                        <p v-if="calendarError" class="mt-2 text-sm text-red-700">{{ calendarError }}
+                                            <button type="button" class="underline" @click="loadCalendar">{{ $t('Retry') }}</button>
+                                        </p>
+                                        <p v-else-if="!calendar" class="mt-2 text-sm">{{ $t('Loading calendar…') }}</p>
+                                        <p v-else-if="!years.length" class="mt-2 text-sm">{{ $t('Update FS PBX for more calendar years.') }}</p>
+                                        <template v-else>
+                                            <div class="mt-2 max-h-56 overflow-auto">
+                                                <table class="w-full text-left text-sm">
+                                                    <thead class="sticky top-0 bg-white text-gray-600"><tr>
+                                                        <th class="py-2">{{ $t('Date') }}</th><th>{{ $t('Holiday') }}</th><th>{{ $t('Hours') }}</th>
+                                                    </tr></thead>
+                                                    <tbody class="divide-y divide-gray-100">
+                                                        <tr v-for="row in preview" :key="row.date + row.id + row.start">
+                                                            <td class="whitespace-nowrap py-2 pr-3">{{ row.date }}</td>
+                                                            <td class="pr-3">{{ calendar.names[row.id] }}</td>
+                                                            <td>{{ row.start === 'unconfirmed' ? $t('Hours unconfirmed · excluded') : row.start ? row.start + '–23:59' : $t('All day') }}</td>
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
+                                                <p v-if="!preview.length" class="py-2 text-sm">{{ $t('No matching dates in this year.') }}</p>
+                                            </div>
+                                            <p class="mt-2 text-xs text-gray-600">{{ $t('Schedule time zone') }} · {{ calendar.timezone }}</p>
+                                        </template>
+                                    </section>
+                                </StaticElement>
                                 <StaticElement name="p1" tag="p" :conditions="[
                                     [
                                         'holiday_type',
@@ -470,7 +493,7 @@
 
 <script setup>
 import { clearServerFormErrors, showServerFormErrors } from "../../../composables/serverFormErrors.js";
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { trans } from "@i18n";
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
 import { InformationCircleIcon } from '@heroicons/vue/20/solid'
@@ -480,15 +503,75 @@ const emits = defineEmits(['close', 'confirm', 'success', 'error', 'refresh-data
 const props = defineProps({
     show: Boolean,
     options: Object,
+    businessHourUuid: String,
 });
 
 const form$ = ref(null)
+const saved = props.options.item.calendar
+const calendarType = [['holiday_type', 'public_holiday_calendar']]
+const types = [
+    { value: 'single_date', label: trans('Single Date') },
+    { value: 'date_range', label: trans('Date Range') },
+    { value: 'recurring_pattern', label: trans('Recurring Pattern') },
+    { value: 'public_holiday_calendar', label: trans('Public Holiday Calendar') },
+]
+const legacy = { us_holiday: trans('US Holiday'), ca_holiday: trans('Canadian Holiday'), uk_holiday: trans('UK Holiday') }
+if (legacy[props.options.item.holiday_type]) {
+    types.push({ value: props.options.item.holiday_type, label: legacy[props.options.item.holiday_type] })
+}
+
+const country = ref(saved?.country ?? null)
+const region = ref(saved?.region ?? null)
+const calendar = ref(null)
+const calendarError = ref('')
+const previewYear = ref(null)
+const years = computed(() => calendar.value ? Array.from(
+    { length: Math.max(0, calendar.value.last_year - calendar.value.first_year + 1) },
+    (_, i) => calendar.value.first_year + i) : [])
+const holidayChoices = computed(() => {
+    const previous = saved?.country === country.value && saved?.region === region.value ? saved.holidays : {}
+    return Object.entries({ ...previous, ...calendar.value?.names }).map(([value, label]) => ({ value, label }))
+})
+const preview = computed(() => (calendar.value?.dates ?? []).filter(row =>
+    Number(row.date.slice(0, 4)) === previewYear.value && (form$.value?.data.mode !== 'selected'
+        || form$.value?.data.holiday_ids?.includes(row.id))))
+
+let serial = 0
+async function loadCalendar() {
+    const request = ++serial
+    calendar.value = null
+    calendarError.value = ''
+    if (!country.value) return
+    try {
+        const { data } = await axios.post(props.options.calendar_options, {
+            business_hour_uuid: props.businessHourUuid, item_uuid: props.options.item.uuid,
+            country: country.value, region: region.value,
+        })
+        if (request !== serial) return
+        calendar.value = data
+        if (!years.value.includes(previewYear.value)) previewYear.value = years.value[0]
+    } catch {
+        if (request === serial) calendarError.value = trans('Could not load the holiday calendar.')
+    }
+}
+watch([country, region], loadCalendar, { immediate: true })
+function countryChanged(value, old, element) {
+    if (value === country.value) return
+    country.value = value
+    region.value = null
+    element.form$.update({ region: null, holiday_ids: [] })
+}
+function regionChanged(value, old, element) {
+    if ((value || null) === region.value) return
+    region.value = value || null
+    element.form$.update({ holiday_ids: [] })
+}
 
 const submitForm = async (FormData, form$) => {
     clearServerFormErrors(form$);
     // Using form$.requestData will EXCLUDE conditional elements and it 
     // will submit the form as Content-Type: application/json . 
-    const requestData = form$.data
+    const requestData = { ...form$.data }
     // console.log(requestData);
 
     delete requestData.us_holiday;
@@ -496,7 +579,9 @@ const submitForm = async (FormData, form$) => {
     delete requestData.uk_holiday;
 
     // console.log(requestData);
-    return await form$.$vueform.services.axios.put(props.options.routes.update_route, requestData)
+    const api = form$.$vueform.services.axios
+    if (props.options.item.uuid) return api.put(props.options.routes.update_route, requestData)
+    return api.post(props.options.routes.store_route, { ...requestData, business_hour_uuid: props.businessHourUuid })
 };
 
 const handleSuccess = (response, form$) => {
@@ -551,10 +636,10 @@ const handleError = (error, details, form$) => {
 
 const handleHolidayTypeChange = (newValue, oldValue, el$) => {
 
-    if (newValue != oldValue) {
+    if (oldValue && newValue && newValue !== oldValue) {
         el$.form$.clear()
         el$.form$.update({
-            holiday_type: newValue
+            holiday_type: newValue, mode: 'all'
         })
     }
 
@@ -562,7 +647,7 @@ const handleHolidayTypeChange = (newValue, oldValue, el$) => {
 
 const handleUSHolidayUpdate = (newValue, oldValue, el$) => {
 
-    if (newValue != oldValue) {
+    if (newValue?.value && newValue !== oldValue) {
 
         // find the holiday whose value matches newValue
         const match = usHolidays.find(h =>
@@ -587,7 +672,7 @@ const handleUSHolidayUpdate = (newValue, oldValue, el$) => {
 }
 
 const handleCAHolidayUpdate = (newValue, oldValue, el$) => {
-    if (newValue != oldValue) {
+    if (newValue?.value && newValue !== oldValue) {
         // find the holiday whose value matches newValue
         const match = caHolidays.find(h =>
             h.value.mon === newValue.value.mon
@@ -610,7 +695,7 @@ const handleCAHolidayUpdate = (newValue, oldValue, el$) => {
 }
 
 const handleUKHolidayUpdate = (newValue, oldValue, el$) => {
-    if (newValue != oldValue) {
+    if (newValue?.value && newValue !== oldValue) {
         // find the holiday whose value matches newValue
         const match = ukHolidays.find(h =>
             h.value.mon === newValue.value.mon

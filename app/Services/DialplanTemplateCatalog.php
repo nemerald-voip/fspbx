@@ -244,7 +244,10 @@ class DialplanTemplateCatalog
     {
         $this->ensureSeeded();
         return DialplanTemplate::canonical()->orderBy('type')->get()
-            ->unique('template_key')->sortBy([['dialplan_order', 'asc'], ['name', 'asc']])->values();
+            ->unique('template_key')
+            // Before the flag migration runs, all templates still apply.
+            ->reject(fn (DialplanTemplate $template) => $template->enabled === false)
+            ->sortBy([['dialplan_order', 'asc'], ['name', 'asc']])->values();
     }
 
     public function deduplicate(): int

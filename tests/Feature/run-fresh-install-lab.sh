@@ -25,6 +25,7 @@ FSPBX_INSTALL_LAB="$lab" APP_CONFIG_CACHE="$lab/config.php" APP_ROUTES_CACHE="$l
     CACHE_STORE=array LOG_CHANNEL=stderr vendor/bin/phpunit --do-not-cache-result \
         tests/Feature/FreshInstallDatabaseTest.php tests/Feature/Listeners/UserLogEmailTest.php \
         tests/Feature/DialplanTemplatesTest.php
+bash tests/Feature/check-holiday-calendar-replication.sh "$lab"
 for mode in sequential concurrent; do
     bash tests/Feature/check-dialplan-replication.sh "$lab" "$mode"
 done
