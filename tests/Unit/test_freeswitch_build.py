@@ -26,7 +26,7 @@ JOBS=2
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
 
-    def sofia_fixture(self, version='1.13.19', tls_header=True, tls_symbol=True, name='library'):
+    def sofia_fixture(self, version='1.13.20', tls_header=True, tls_symbol=True, name='library'):
         prefix = self.root / name
         (prefix / 'include/sofia-sip').mkdir(parents=True)
         (prefix / 'lib/pkgconfig').mkdir(parents=True)
@@ -50,19 +50,19 @@ Cflags: -I${{includedir}}
 ''')
         return prefix
 
-    def probe_sofia(self, expected=0, reference='v1.13.19', runtime='library'):
+    def probe_sofia(self, expected=0, reference='$SOFIA_SIP_VERSION', runtime='library'):
         return self.run_shell(f'''
 export PKG_CONFIG_LIBDIR="$FIXTURE/library/lib/pkgconfig"
 export PKG_CONFIG_PATH=
 export LD_LIBRARY_PATH="$FIXTURE/{runtime}/lib"
-fs_dependency_ready sofia-sip-ua {reference}
+fs_dependency_ready sofia-sip-ua "{reference}"
 ''', expected)
 
     def test_release_dependency_reuse_checks_version_and_custom_refs(self):
-        self.sofia_fixture(version='1.13.19')
+        self.sofia_fixture()
         self.probe_sofia()
-        self.assertIn('sofia-sip-ua 1.13.19 reused', (self.root / 'dependency-actions.txt').read_text())
-        self.probe_sofia(expected=1, reference='v1.13.20')
+        self.assertIn('sofia-sip-ua 1.13.20 reused', (self.root / 'dependency-actions.txt').read_text())
+        self.probe_sofia(expected=1, reference='v1.13.21')
         self.probe_sofia(expected=1, reference='custom-branch')
         self.probe_sofia(expected=1, reference='0123456789abcdef')
 
@@ -70,7 +70,7 @@ fs_dependency_ready sofia-sip-ua {reference}
         self.probe_sofia(expected=1)
 
     def test_previous_sofia_release_requires_rebuilding(self):
-        self.sofia_fixture(version='1.13.18')
+        self.sofia_fixture(version='1.13.19')
         self.probe_sofia(expected=1)
         result = self.run_shell('''
 export PKG_CONFIG_LIBDIR="$FIXTURE/library/lib/pkgconfig"
@@ -78,13 +78,13 @@ export PKG_CONFIG_PATH=
 export LD_LIBRARY_PATH="$FIXTURE/library/lib"
 fs_check_libraries
 ''', expected=1)
-        self.assertIn('Sofia-SIP 1.13.19 or newer', result.stderr)
+        self.assertIn('Sofia-SIP 1.13.20 or newer', result.stderr)
 
     def test_source_release_check_rejects_stale_branches_and_invalid_versions(self):
         source = self.root / 'source'
         source.mkdir()
-        for version, expected in (('1.11.3-release', 1), ('1.11.4-release', 0),
-                                  ('1.11.5-dev', 0), ('unknown', 1)):
+        for version, expected in (('1.11.4-release', 1), ('1.11.5-release', 0),
+                                  ('1.11.6-dev', 0), ('unknown', 1)):
             with self.subTest(version=version):
                 (source / 'configure.ac').write_text(
                     f'AC_INIT([freeswitch], [{version}], bugs@freeswitch.org)\n')
@@ -105,7 +105,7 @@ fs_install_build_dependencies
                 self.assertTrue(included <= packages)
                 self.assertFalse(excluded & packages)
                 self.assertTrue({'sudo', 'libc-bin', 'libtool-bin', 'libhiredis-dev',
-                                 'libpq-dev', 'libpcre2-dev', 'libncurses-dev',
+                                 'libpq-dev', 'libpcre2-dev', 'libncurses-dev', 'libsrtp2-dev',
                                  'libtiff-dev', 'libminiupnpc-dev', 'libnatpmp-dev',
                                  'curl', 'wget'} <= packages)
                 self.assertFalse({'libpcre3-dev', 'libncurses5-dev', 'libtiff5-dev'} & packages)

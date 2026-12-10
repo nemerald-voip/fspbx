@@ -67,8 +67,8 @@ To send your main number to a receptionist during opening hours and to voicemail
 Each Phone Number (DID) should be mapped to a **Destination**, such as:
 
 * **Extension** (direct line to a user)
-* **Ring Group** (hunt group / simultaneous ring)
-* **IVR** (auto-attendant: “Press 1 for Sales…”)
+* **Ring Group** rings several phones for a team. [Set up a ring group](../05-configuration/20-ring-groups.md)
+* **Virtual Receptionist** plays a menu such as “Press 1 for Sales.” [Set up a Virtual Receptionist](../05-configuration/19-virtual-receptionists.md)
 * **Queue** (call center)
 * **Call Flow / Time Conditions** (day/night routing)
 * **Voicemail** (for departments or after hours)
@@ -115,6 +115,7 @@ This is usually configured via extension settings, outbound routes, and/or domai
 
 * call each DID externally
 * verify it hits the right destination and the right Domain
+* If a call goes somewhere unexpected, [follow it in Call History](../09-troubleshooting/03-call-history.md).
 
 5. **Verify outbound caller ID**
 

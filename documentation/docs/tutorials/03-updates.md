@@ -21,7 +21,7 @@ Run:
 cd /var/www/fspbx
 git pull
 php artisan app:update
-````
+```
 
 ### 2. Check for pending database migrations
 
@@ -47,11 +47,10 @@ The steps below apply to **multinode deployments** where two servers are configu
 
 In a multinode deployment, you will:
 
-1. Update the application code on both servers
-2. Pick one server to update first
-3. Run `php artisan migrate` on the **first server**
-4. Run `php artisan migrate:delete-last-batch` and then `php artisan migrate` on the **second server**
-5. Refresh subscriptions on both servers
+1. Update the application code on both servers.
+2. Choose one server to go first. Check for pending migrations there and apply any that are pending.
+3. If the first server applied a new batch, wait for its migration records to replicate. Verify that batch on the second server before applying the same migrations there.
+4. If a migration added or removed a replicated table, refresh subscriptions on both servers.
 
 ### 1. Update application code on both servers
 
@@ -65,15 +64,15 @@ php artisan app:update
 
 ### 2. Choose the first server
 
-Decide which server you want to update first.
-
-On the **first server**, check migration status:
+Pick either server to go first. On that server, check for pending migrations.
 
 ```bash
 php artisan migrate:status
 ```
 
-If any migrations are pending, run:
+**If no migrations are pending, the update is complete.** Skip batch deletion and subscription refresh.
+
+If migrations are pending, run the command below. Keep its output so you can identify exactly which migrations completed in this update.
 
 ```bash
 php artisan migrate
@@ -81,16 +80,16 @@ php artisan migrate
 
 ### 3. Update the second server
 
-On the **second server**, run:
+Use this step only after the first server successfully applied a new batch. The migration records replicate between servers, but the database changes must be applied on each server.
 
-```bash
-php artisan migrate:delete-last-batch
-php artisan migrate
-```
+1. Wait for replication. On the second server, run `php artisan migrate:status`. Check that every migration just completed on the first server appears as **Ran** with the same new batch number shown by `php artisan migrate:status` on the first server.
+2. On the second server, run `php artisan migrate:delete-last-batch`. It displays the latest batch and asks for confirmation. Compare the batch number and the **full list of migration names** with what just ran on the first server.
+3. If any name is missing, extra, or different, or the batch number differs, **answer no and stop**. Check replication and the migration status on both servers before retrying.
+4. When the batch and all names match, confirm. This clears the records for that batch so the second server can run the migrations locally. After the command reports success, run `php artisan migrate` on the second server.
 
 ### 4. Refresh logical replication subscriptions
 
-After the migrations are complete, run the following on **both servers**:
+If a migration added or removed a replicated table, finish the migrations on both servers. Then run this command on **both servers** so each picks up the updated table list.
 
 ```bash
 php artisan db:refresh-subscriptions
@@ -106,90 +105,21 @@ Once the catalog replicates, the other server skips its own legacy files. If bot
 
 ### Example 1: You start on Server A
 
-If you begin the update on **Server A**, then:
-
-**On Server A:**
-
-```bash
-php artisan migrate
-```
-
-**On Server B:**
-
-```bash
-php artisan migrate:delete-last-batch
-php artisan migrate
-```
+Server A reports no pending migrations. The update is complete on both servers.
 
 ### Example 2: You start on Server B
 
-If you begin the update on **Server B**, then:
-
-**On Server B:**
-
-```bash
-php artisan migrate
-```
-
-**On Server A:**
-
-```bash
-php artisan migrate:delete-last-batch
-php artisan migrate
-```
-
----
-
-## Important rule
-
-The names **Server A** and **Server B** are only labels used for reference.
-
-What matters is the **order**:
-
-* The server updated first runs:
-
-```bash
-php artisan migrate
-```
-
-* The server updated second runs:
-
-```bash
-php artisan migrate:delete-last-batch
-php artisan migrate
-```
+Server B applies two migrations, one of which creates a new replicated table. Wait until Server A shows both migrations in the new batch. At the deletion prompt on Server A, confirm only if its batch number and both names match exactly. Run the migrations on Server A, then refresh subscriptions on both servers to pick up the new table.
 
 ---
 
 ## Quick reference
 
-### On both servers
-
-```bash
-cd /var/www/fspbx
-git pull
-php artisan app:update
-```
-
-### On the first server
-
-```bash
-php artisan migrate:status
-php artisan migrate
-```
-
-### On the second server
-
-```bash
-php artisan migrate:delete-last-batch
-php artisan migrate
-```
-
-### Back on both servers
-
-```bash
-php artisan db:refresh-subscriptions
-```
+| What happened on the first server? | What to do on the second server |
+| --- | --- |
+| No migrations were pending. | The update is complete. Skip batch deletion and subscription refresh. |
+| A new batch completed successfully. | [Verify the replicated batch](#3-update-the-second-server) before confirming deletion. Apply the migrations locally. Refresh subscriptions on both servers if a migration added or removed a replicated table. |
+| A migration failed or the displayed batches differ. | Stop and resolve the discrepancy before confirming any deletion. |
 
 ---
 

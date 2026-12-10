@@ -54,11 +54,8 @@ Below are the “*” codes used with FS PBX. You can also create more as needed
 
 
 ## Call Parking
-Feature Code Name Detail
 
-`*5900` Valet Park Attended Transfer (park). The park extension will be played back to you
-
-`*5901-5999` Valet Un-Park Retrieve a Valet Parked call
+`*5901` through `*5999` are fixed parking slots. Transfer a caller to an empty slot, then dial that same code from another phone to retrieve the call. Offices with automatic slot assignment may use different codes. [Park a call and pick it up from another phone](../05-configuration/21-call-parking.md)
 
 ## Advanced
 

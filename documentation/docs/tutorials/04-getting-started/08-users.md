@@ -93,6 +93,8 @@ This prevents customer A from seeing or editing customer B’s PBX data.
 * what menus they can access
 * what actions they can perform (view/edit/delete/etc.)
 
+For a worked example, see [Give a receptionist access to Call History](../05-configuration/08-users-and-groups/03-receptionist-call-history.md).
+
 3. **Assign Domain access**
 
 * most users belong to one Domain

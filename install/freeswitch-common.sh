@@ -198,7 +198,7 @@ fs_apt_install() {
 fs_install_build_dependencies() {
     fs_apt_install autoconf automake build-essential libtool libtool-bin pkg-config \
         git ca-certificates cmake ccache python3 rsync sudo curl wget libc-bin \
-        uuid-dev libssl-dev libpcre2-dev libncurses-dev libjpeg-dev flac libgdbm-dev libdb-dev gettext \
+        uuid-dev libssl-dev libsrtp2-dev libpcre2-dev libncurses-dev libjpeg-dev flac libgdbm-dev libdb-dev gettext \
         libpq-dev liblua5.2-dev libtiff-dev libperl-dev libcurl4-openssl-dev libsqlite3-dev \
         libspeexdsp-dev libspeex-dev libldns-dev libedit-dev libopus-dev libopencore-amrnb-dev \
         libmemcached-dev libhiredis-dev libshout3-dev libmpg123-dev libmp3lame-dev \
@@ -333,10 +333,11 @@ fs_dependency_ready() {
 }
 
 fs_check_libraries() {
-    fs_probe_library sofia-sip-ua 1.13.19 || fs_die 'Sofia-SIP 1.13.19 or newer with working TLS reload support is required.'
+    fs_probe_library sofia-sip-ua "$SOFIA_SIP_MIN_VERSION" || fs_die "Sofia-SIP $SOFIA_SIP_MIN_VERSION or newer with working TLS reload support is required."
     fs_probe_library spandsp 3.1.1 || fs_die 'SpanDSP 3.1.1 or newer with working fax, T.38, and DTMF support is required.'
     pkg-config --atleast-version=10.00 libpcre2-8 || fs_die 'PCRE2 development files are required.'
-    pkg-config --modversion sofia-sip-ua spandsp libpcre2-8 > "$FS_BACKUP_DIR/dependency-versions.txt"
+    pkg-config --atleast-version=2.1.0 libsrtp2 || fs_die 'libsrtp2-dev 2.1.0 or newer is required.'
+    pkg-config --modversion sofia-sip-ua spandsp libpcre2-8 libsrtp2 > "$FS_BACKUP_DIR/dependency-versions.txt"
 }
 
 fs_publish_dependencies() {

@@ -10,6 +10,8 @@ Call Sequence (Follow Me)
 
  **Call Sequence** feature allows your extension to ring multiple numbers in order --- such as your desk phone first, then your mobile phone, then another extension --- until someone answers.
 
+If you need just one destination, see [Forward your calls when you’re away](./02-forward-your-calls.md).
+
 Sequential Ring is ideal for:
 
 -   On-call workflows

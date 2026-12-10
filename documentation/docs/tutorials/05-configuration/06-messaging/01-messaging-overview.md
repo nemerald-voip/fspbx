@@ -32,6 +32,8 @@ Once configured, any messaging-capable number can:
 
 You can mix and match providers — each phone number can use a different provider if needed.
 
+Once your business number can send and receive texts, you can [set up automatic replies](./60-automatic-text-replies.md) to welcome new senders or answer questions about opening hours.
+
 * * * * *
 
 Messaging in the FS PBX Dashboard

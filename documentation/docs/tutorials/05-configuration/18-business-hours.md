@@ -11,7 +11,7 @@ Use **Business Hours** to decide where a call goes based on the local day and ti
 
 ## Create the schedule
 
-1. Switch to the account that owns the main phone number. Have the open and closed destinations ready. For this example, configure the **Main Menu** greeting and its 1 key to reach the Sales ring group, and make sure the Reception mailbox has an after-hours greeting.
+1. Switch to the account that owns the main phone number. For the open-hours destination, [create the Sales ring group](./20-ring-groups.md) and [set up the Main Menu Virtual Receptionist](./19-virtual-receptionists.md) with key **1** pointing to Sales. For the closed-hours destination, make sure the Reception mailbox has an after-hours greeting.
 2. Open **Business Hours** and click **Create**. Enter a **Name** such as `Main Office Hours`, keep the suggested unused **Extension**, and select the office's **Time Zone**. You can dial this extension internally to test the schedule.
 3. Under **When do you want to receive calls?**, select **Only during specific hours**. In **Time Slots**, select Monday through Friday, set **From** to **9:00 AM** and **To** to **5:00 PM**, then set **Choose Action** to **Virtual Receptionist** and **Target** to **Main Menu**.
 4. Under **Closed Hours**, set **Choose Action** to **Voicemail** and **Target** to the Reception mailbox. Click **Save**.

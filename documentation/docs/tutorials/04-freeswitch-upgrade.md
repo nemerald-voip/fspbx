@@ -7,13 +7,13 @@ sidebar_position: 4
 
 # Upgrade FreeSWITCH
 
-**This update installs FreeSWITCH 1.11.4 with the FS PBX fixes.**
+**This update installs FreeSWITCH 1.11.5 with the FS PBX fixes.**
 
-FreeSWITCH is updated separately from FS PBX. You can upgrade directly from FreeSWITCH 1.10.12, 1.11.1, or 1.11.3 using the steps below. New FS PBX installations include this version automatically.
+FreeSWITCH is updated separately from FS PBX. You can upgrade directly from FreeSWITCH 1.10.12, 1.11.1, 1.11.3, or 1.11.4 using the steps below. New FS PBX installations include this version automatically.
 
 ## Before you begin
 
-- [Update FS PBX](03-updates.md) first.
+- [Update FS PBX](03-updates.md) first so the upgrade script installs the libraries required by FreeSWITCH 1.11.5.
 - Use Debian 12 or 13, with internet access and sufficient free disk space for the update and backups.
 - Schedule the final restart for a maintenance window. It interrupts active calls.
 - Keep a full server backup or snapshot in case you need to restore the previous version.
@@ -58,7 +58,7 @@ sudo fs_cli -x version
 sudo fs_cli -x 'sofia status'
 ```
 
-Confirm that FreeSWITCH reports **1.11.4** and the expected SIP profiles are running. Test phone registration, inbound and outbound calls, audio, and any TLS, fax, or queue features used on this server.
+Confirm that FreeSWITCH reports **1.11.5** and the expected SIP profiles are running. Test phone registration, inbound and outbound calls, audio, and any TLS, fax, or queue features used on this server.
 
 If startup fails:
 

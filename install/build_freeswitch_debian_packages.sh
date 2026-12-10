@@ -24,7 +24,7 @@ trap 'exit 143' TERM
 fs_protect_services
 apt-get update
 fs_apt_install build-essential ca-certificates debhelper devscripts dh-autoreconf \
-    dpkg-dev equivs git pkg-config python3 libpcre2-dev libpq-dev libyuv-dev
+    dpkg-dev equivs git pkg-config python3 libpcre2-dev libpq-dev libsrtp2-dev libyuv-dev
 
 build_dependency() {
     local name=$1 ref=$2 version=$3
@@ -38,7 +38,7 @@ build_dependency() {
         dpkg-buildpackage -b -us -uc -j"$JOBS"
     )
 }
-build_dependency sofia-sip "$SOFIA_SIP_VERSION" 1.13.19
+build_dependency sofia-sip "$SOFIA_SIP_VERSION" "$SOFIA_SIP_MIN_VERSION"
 build_dependency spandsp "$SPANDSP_VERSION" 3.1.1
 # Installing development packages can replace distro development headers on
 # this disposable builder. Runtime targets only receive the runtime libraries.
