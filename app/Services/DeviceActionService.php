@@ -56,6 +56,8 @@ class DeviceActionService
                 ];
             })
             ->filter()
+            // NOTIFY targets the profile and SIP user. Matching rows can produce the same command.
+            ->keyBy('command')
             ->groupBy('source')
             ->map(fn (Collection $group) => $group->values());
 

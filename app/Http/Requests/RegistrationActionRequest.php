@@ -18,7 +18,8 @@ class RegistrationActionRequest extends FormRequest
         return [
             'action' => ['required', Rule::in(['reboot', 'provision', 'unregister'])],
             'items' => ['required_without:regs', 'array', 'min:1'],
-            'items.*' => ['required', 'string', 'max:512', 'distinct'],
+            // Multiple FreeSWITCH registrations can share a SIP Call-ID.
+            'items.*' => ['required', 'string', 'max:512'],
             'regs' => ['required_without:items', 'array', 'min:1'],
             'regs.*' => ['array'],
             'regs.*.call_id' => ['required_with:regs', 'string', 'max:512'],

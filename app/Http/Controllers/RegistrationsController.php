@@ -247,20 +247,12 @@ class RegistrationsController extends Controller
 
     private function selectedRegistrations(Request $request, FreeswitchEslService $eslService)
     {
-        $items = collect($request->input('items', []))->filter()->values();
+        $items = $request->input('items') ?? array_column($request->input('regs', []), 'call_id');
+        $selectedIds = array_fill_keys($items, true);
 
-        if ($items->isEmpty() && $request->filled('regs')) {
-            $items = collect($request->input('regs', []))
-                ->pluck('call_id')
-                ->filter()
-                ->values();
-        }
-
-        $registrations = $this->builder(['showGlobal' => userCheckPermission('registration_all')], $eslService)
-            ->filter(fn ($registration) => $items->contains($registration['call_id'] ?? null))
+        return $this->builder(['showGlobal' => userCheckPermission('registration_all')], $eslService)
+            ->filter(fn ($registration) => isset($selectedIds[$registration['call_id'] ?? '']))
             ->values();
-
-        return $registrations;
     }
 
     private function filters(Request $request): array
