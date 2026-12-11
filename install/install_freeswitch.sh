@@ -48,6 +48,7 @@ if grep -qx 'languages/mod_v8' "$BUILD_DIR/modules.conf"; then
     fs_apt_install libnode-dev
 fi
 
+fs_build_openssl_srtp
 fs_build_dependencies
 
 cd "$BUILD_DIR/freeswitch"
@@ -61,6 +62,8 @@ make -j "$JOBS"
 ccache --show-stats > "$FS_BACKUP_DIR/compiler-cache-after.txt"
 STAGE="$BUILD_DIR/stage"
 make DESTDIR="$STAGE" install
+fs_check_srtp_backend "$STAGE/usr/lib/libfreeswitch.so.1"
+install -Dm644 "$BUILD_DIR/libsrtp/LICENSE" "$STAGE/usr/share/doc/libfreeswitch1/libSRTP-LICENSE"
 python3 "$FS_CONFIG_TOOL" check-modules \
     "$CONFIG_SOURCE" "$STAGE$FS_MOD_DIR"
 

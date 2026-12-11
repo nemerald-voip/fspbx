@@ -24,7 +24,7 @@ trap 'exit 143' TERM
 fs_protect_services
 apt-get update
 fs_apt_install build-essential ca-certificates debhelper devscripts dh-autoreconf \
-    dpkg-dev equivs git pkg-config python3 libpcre2-dev libpq-dev libsrtp2-dev libyuv-dev
+    dpkg-dev equivs git pkg-config python3 libpcre2-dev libpq-dev libssl-dev libyuv-dev
 
 build_dependency() {
     local name=$1 ref=$2 version=$3
@@ -46,6 +46,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
     "$BUILD_DIR"/sofia-sip/libsofia-sip-ua0_*.deb "$BUILD_DIR"/sofia-sip/libsofia-sip-ua-dev_*.deb \
     "$BUILD_DIR"/spandsp/libspandsp4_*.deb "$BUILD_DIR"/spandsp/libspandsp4-dev_*.deb
 /sbin/ldconfig
+fs_build_openssl_srtp
 fs_check_libraries
 
 mkdir "$BUILD_DIR/freeswitch"
@@ -74,7 +75,10 @@ sed -i -e '/^      chown freeswitch \$x$/d' \
     -e 's/chown freeswitch:freeswitch/chown www-data:www-data/g' debian/freeswitch.postinst
 DEBIAN_FRONTEND=noninteractive mk-build-deps -i -r -t 'apt-get -y --no-install-recommends' debian/control
 export FS_CPPFLAGS="${FS_CPPFLAGS:--D_FORTIFY_SOURCE=2} -DHAVE_NUA_RELOAD_TLS"
+install -m644 "$BUILD_DIR/libsrtp/LICENSE" debian/libSRTP-LICENSE
+printf '%s\n' 'debian/libSRTP-LICENSE usr/share/doc/libfreeswitch1' >> debian/libfreeswitch1.install
 dpkg-buildpackage -b -us -uc -j"$JOBS"
+fs_check_srtp_backend debian/libfreeswitch1/usr/lib/libfreeswitch.so.1
 
 mkdir -p "$ARTIFACT_DIR"
 ARTIFACT_DIR=$(realpath "$ARTIFACT_DIR")

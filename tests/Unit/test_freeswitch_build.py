@@ -69,6 +69,40 @@ fs_dependency_ready sofia-sip-ua "{reference}"
     def test_missing_dependency_is_not_reused(self):
         self.probe_sofia(expected=1)
 
+    @unittest.skipUnless(os.environ.get('FSPBX_TEST_LIBSRTP_REPOSITORY'),
+                         'Set FSPBX_TEST_LIBSRTP_REPOSITORY to a local libSRTP repository for the real build check')
+    def test_private_srtp_links_openssl_and_survives_package_stripping(self):
+        self.run_shell('''
+mkdir -p "$BUILD_DIR"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0=https://github.com/cisco/libsrtp.git
+export GIT_CONFIG_KEY_0="url.file://$FSPBX_TEST_LIBSRTP_REPOSITORY.insteadOf"
+fs_build_openssl_srtp
+cat > "$BUILD_DIR/core.c" <<'EOF'
+#include <srtp2/srtp.h>
+int check_srtp(void) { return srtp_init() || srtp_shutdown(); }
+EOF
+cd "$BUILD_DIR"
+gcc -shared -fPIC $(pkg-config --cflags libsrtp2) core.c $(pkg-config --libs libsrtp2) -o core.so
+strip --strip-unneeded core.so
+fs_check_srtp_backend core.so
+readelf -d core.so > dependencies
+grep -q 'NEEDED.*libcrypto' dependencies
+if grep -q 'NEEDED.*libsrtp' dependencies; then exit 1; fi
+nm -D core.so > symbols
+if grep -q ' srtp_' symbols; then exit 1; fi
+python3 -c 'import ctypes; assert ctypes.CDLL("./core.so").check_srtp() == 0'
+''')
+
+    def test_system_srtp_build_is_rejected_before_install(self):
+        result = self.run_shell('''
+printf 'int srtp_init(void) { return 0; }' |
+    gcc -x c - -shared -fPIC -o "$FIXTURE/libsrtp2.so"
+printf 'extern int srtp_init(void); int init(void) { return srtp_init(); }' |
+    gcc -x c - -shared -fPIC -L"$FIXTURE" -lsrtp2 -o "$FIXTURE/core.so"
+fs_check_srtp_backend "$FIXTURE/core.so"
+''', expected=1)
+        self.assertIn('missing the OpenSSL SRTP backend', result.stderr)
+
     def test_previous_sofia_release_requires_rebuilding(self):
         self.sofia_fixture(version='1.13.19')
         self.probe_sofia(expected=1)
@@ -105,7 +139,7 @@ fs_install_build_dependencies
                 self.assertTrue(included <= packages)
                 self.assertFalse(excluded & packages)
                 self.assertTrue({'sudo', 'libc-bin', 'libtool-bin', 'libhiredis-dev',
-                                 'libpq-dev', 'libpcre2-dev', 'libncurses-dev', 'libsrtp2-dev',
+                                 'libpq-dev', 'libpcre2-dev', 'libncurses-dev', 'libssl-dev',
                                  'libtiff-dev', 'libminiupnpc-dev', 'libnatpmp-dev',
                                  'curl', 'wget'} <= packages)
                 self.assertFalse({'libpcre3-dev', 'libncurses5-dev', 'libtiff5-dev'} & packages)

@@ -27,6 +27,7 @@ while IFS= read -r filename; do
     dpkg-deb -x "$PACKAGE_DIR/$filename" "$STAGE"
 done < "$PACKAGE_DIR/runtime-packages.txt"
 [[ ${#RUNTIME_DEBS[@]} -gt 0 && -x "$STAGE/usr/bin/freeswitch" ]] || fs_die 'The bundle has no FreeSWITCH binary.'
+fs_check_srtp_backend "$STAGE/usr/lib/libfreeswitch.so.1"
 CONFIG_SOURCE="$FS_CONF_DIR"
 if [[ "$FRESH_INSTALL" == true ]]; then CONFIG_SOURCE="$FS_APP_DIR/resources"; fi
 python3 "$FS_CONFIG_TOOL" check-modules "$CONFIG_SOURCE" "$STAGE$FS_MOD_DIR"
