@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Console\Commands\PrepareFreeswitchRestart;
 use App\Models\FusionCache;
 use App\Services\SwitchVariableService;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\File;
 use Mockery;
 use ReflectionProperty;
@@ -27,7 +28,7 @@ class PrepareFreeswitchRestartTest extends TestCase
 
     protected function tearDown(): void
     {
-        File::deleteDirectory($this->cacheDirectory);
+        (new Filesystem)->deleteDirectory($this->cacheDirectory);
         $this->setCacheSetting('cacheType', null);
         $this->setCacheSetting('cacheLocation', null);
         parent::tearDown();
@@ -66,6 +67,72 @@ class PrepareFreeswitchRestartTest extends TestCase
         $variables = Mockery::mock(SwitchVariableService::class);
         $variables->shouldReceive('syncVarsXml')->once()->with(false)->andReturnTrue();
         $this->assertSame(0, $this->runCommand(false, $variables));
+    }
+
+    public function test_cache_regenerated_during_cleanup_does_not_fail_preparation(): void
+    {
+        $variables = Mockery::mock(SwitchVariableService::class);
+        $variables->shouldNotReceive('syncVarsXml');
+        $path = $this->cacheDirectory.'/dialplan.example';
+        file_put_contents($path, 'stale XML');
+        File::partialMock()->shouldReceive('delete')->once()->with($path)
+            ->andReturnUsing(function (string $path): bool {
+                $deleted = unlink($path);
+                file_put_contents($path, 'regenerated XML');
+
+                return $deleted;
+            });
+
+        $this->assertSame(0, $this->runCommand(true, $variables));
+        $this->assertSame('regenerated XML', file_get_contents($path));
+    }
+
+    public function test_failed_cache_file_deletion_fails_preparation(): void
+    {
+        $variables = Mockery::mock(SwitchVariableService::class);
+        $variables->shouldNotReceive('syncVarsXml');
+        $path = $this->cacheDirectory.'/dialplan.example';
+        file_put_contents($path, 'stale XML');
+        File::partialMock()->shouldReceive('delete')->once()->with($path)->andReturnFalse();
+
+        $this->assertSame(1, $this->runCommand(true, $variables));
+        $this->assertFileExists($path);
+    }
+
+    public function test_failed_cache_directory_deletion_fails(): void
+    {
+        $path = $this->cacheDirectory.'/directory.example';
+        mkdir($path);
+        file_put_contents($path.'/entry', 'stale XML');
+        File::partialMock()->shouldReceive('deleteDirectory')->once()->with($path)->andReturnFalse();
+
+        $this->assertFalse(FusionCache::flushForRestart());
+        $this->assertFileExists($path.'/entry');
+    }
+
+    public function test_cache_file_removed_by_another_process_during_cleanup_succeeds(): void
+    {
+        $path = $this->cacheDirectory.'/dialplan.example';
+        file_put_contents($path, 'stale XML');
+        File::partialMock()->shouldReceive('delete')->once()->with($path)
+            ->andReturnUsing(function (string $path): bool {
+                unlink($path);
+
+                return false;
+            });
+
+        $this->assertTrue(FusionCache::flushForRestart());
+        $this->assertFileDoesNotExist($path);
+    }
+
+    public function test_failed_broken_symlink_deletion_fails(): void
+    {
+        $path = $this->cacheDirectory.'/directory.example';
+        symlink($this->cacheDirectory.'/missing', $path);
+        File::partialMock()->shouldReceive('delete')->once()->with($path)->andReturnFalse();
+
+        $this->assertFalse(FusionCache::flushForRestart());
+        $this->assertTrue(is_link($path));
     }
 
     public function test_failed_variable_write_does_not_clear_cache(): void

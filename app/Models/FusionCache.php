@@ -221,15 +221,9 @@ class FusionCache extends Model
                 return false;
             }
 
-            static::cleanFileCacheDirectory($location);
-
-            foreach (new \DirectoryIterator($location) as $item) {
-                if (! $item->isDot() && ! static::isSyncthingMetadataPath($item->getPathname())) {
-                    return false;
-                }
-            }
-
-            return true;
+            // FreeSWITCH remains running during an upgrade and can regenerate
+            // entries immediately. Check deletions, not whether the cache stays empty.
+            return static::cleanFileCacheDirectory($location);
         }
 
         if (static::cacheType() === 'memcache') {
@@ -249,20 +243,30 @@ class FusionCache extends Model
     /**
      * Remove generated FSPBX cache files without deleting sync metadata.
      */
-    protected static function cleanFileCacheDirectory(string $cacheLocation): void
+    protected static function cleanFileCacheDirectory(string $cacheLocation): bool
     {
+        $success = true;
+
         foreach (new \DirectoryIterator($cacheLocation) as $item) {
             if ($item->isDot() || static::isSyncthingMetadataPath($item->getPathname())) {
                 continue;
             }
 
-            if ($item->isDir() && ! $item->isLink()) {
-                File::deleteDirectory($item->getPathname());
-                continue;
-            }
+            $path = $item->getPathname();
+            $deleted = $item->isDir() && ! $item->isLink()
+                ? File::deleteDirectory($path)
+                : File::delete($path);
 
-            File::delete($item->getPathname());
+            if (! $deleted) {
+                // Another process may have removed the entry first.
+                clearstatcache(true, $path);
+                if (File::exists($path) || is_link($path)) {
+                    $success = false;
+                }
+            }
         }
+
+        return $success;
     }
 
     protected static function isSyncthingMetadataPath(string $path): bool
