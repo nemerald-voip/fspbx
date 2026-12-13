@@ -105,6 +105,8 @@
                             class="h-4 w-4 text-gray-500" />
                     </div>
                 </TableColumnHeader>
+                <TableColumnHeader :header="$t(&quot;Gateways&quot;)"
+                    class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900" />
                 <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
                     <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('dialplan_description')">
                         <span class="mr-2">{{ $t("Description") }}</span>
@@ -160,6 +162,15 @@
                             <Badge :text="row.enabled_label" v-bind="enabledBadgeProps(row.dialplan_enabled_raw)" />
                         </button>
                         <Badge v-else :text="row.enabled_label" v-bind="enabledBadgeProps(row.dialplan_enabled_raw)" />
+                    </TableField>
+                    <TableField class="px-2 py-2 text-sm text-gray-500">
+                        <div v-if="row.gateways?.length" class="flex flex-wrap items-center gap-1">
+                            <template v-for="(gateway, index) in row.gateways" :key="gateway.uuid">
+                                <span v-if="index > 0" class="text-gray-500" aria-hidden="true">→</span>
+                                <Badge :text="gatewayBadgeText(gateway)" v-bind="gatewayBadgeProps(gateway)"
+                                    :title="gatewayBadgeTitle(gateway)" />
+                            </template>
+                        </div>
                     </TableField>
                     <TableField class="px-2 py-2 text-sm text-gray-500" :text="row.dialplan_description" />
 
@@ -372,7 +383,7 @@ const pageSubtitle = computed(() => {
 });
 
 const selectionColspan = computed(() => {
-    let count = 7;
+    let count = 8;
     if (filterData.value.showGlobal) count += 1;
     if (!permissions.context) count -= 1;
     return count;
@@ -696,6 +707,28 @@ const handleErrorResponse = (error) => {
         || error?.response?.data?.errors
         || { error: [trans("Something went wrong.")] };
     notificationShow.value = true;
+};
+
+const gatewayBadgeText = (gateway) => {
+    if (gateway.missing) {
+        return trans("Unknown gateway");
+    }
+
+    return gateway.enabled ? gateway.name : trans(":name (disabled)", { name: gateway.name });
+};
+
+const gatewayBadgeTitle = (gateway) => (gateway.missing ? gateway.uuid : gateway.account || trans("Global"));
+
+const gatewayBadgeProps = (gateway) => {
+    if (gateway.missing) {
+        return { backgroundColor: "bg-red-50", textColor: "text-red-700", ringColor: "ring-red-600/20" };
+    }
+
+    if (!gateway.enabled) {
+        return { backgroundColor: "bg-amber-50", textColor: "text-amber-800", ringColor: "ring-amber-600/30" };
+    }
+
+    return { backgroundColor: "bg-indigo-50", textColor: "text-indigo-700", ringColor: "ring-indigo-600/20" };
 };
 
 const enabledBadgeProps = (enabled) => {

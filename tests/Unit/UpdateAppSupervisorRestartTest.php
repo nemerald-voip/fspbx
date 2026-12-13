@@ -215,6 +215,29 @@ class UpdateAppSupervisorRestartTest extends TestCase
         }
     }
 
+    public function test_php_patch_restarts_only_running_call_webhook_listeners(): void
+    {
+        $this->app->instance('files', $this->createStub(Filesystem::class));
+        $this->app['config']->set('app.version', '2.3.7');
+        file_put_contents($this->directory.'/config/version.php', '<?php return ["release" => "2.3.8"];');
+        $modules = $this->createStub(ProFeaturesService::class);
+        $modules->method('getSupervisorProgramsToRestart')->willReturn([]);
+        $this->app->instance(ProFeaturesService::class, $modules);
+
+        $listener = 'fs-esl-listener-call-webhooks';
+        $status = "{$listener}:worker_00 RUNNING pid 123\n{$listener}:worker_01 STOPPED Not started\nsyncthing RUNNING pid 456\n";
+        Process::fake(fn ($process) => match ($process->command) {
+            ['bash', $this->directory.'/install/install_php.sh', '--check-version'] => Process::result(exitCode: 1),
+            ['supervisorctl', 'status'] => Process::result(output: $status, exitCode: 3),
+            default => Process::result(),
+        });
+
+        $this->command()->handle();
+        $this->assertSame('2.3.8', config('app.version'));
+        Process::assertRanTimes(fn ($process) => $process->command === ['supervisorctl', 'restart', $listener.':worker_00'], 1);
+        Process::assertRanTimes(fn ($process) => is_array($process->command) && array_slice($process->command, 0, 2) === ['supervisorctl', 'restart'], 1);
+    }
+
     public function test_enabled_module_restart_failure_does_not_abort_handle(): void
     {
         $modules = $this->createMock(ProFeaturesService::class);

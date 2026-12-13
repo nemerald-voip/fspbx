@@ -13,6 +13,7 @@ use App\Models\Extensions;
 use App\Models\Gateways;
 use App\Services\DialplanService;
 use App\Services\FreeswitchEslService;
+use App\Services\GatewayReferenceResolver;
 use App\Services\OutboundRouteService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -188,7 +189,7 @@ class DialplanController extends Controller
         }
     }
 
-    public function getData(Request $request)
+    public function getData(Request $request, GatewayReferenceResolver $gatewayResolver)
     {
         if (!userCheckPermission('dialplan_view')) {
             return response()->json([
@@ -240,16 +241,19 @@ class DialplanController extends Controller
             ->paginate(fspbx_pagination_per_page($request))
             ->appends($request->query());
 
-        $items->getCollection()->each(function (Dialplans $dialplan) {
+        $gateways = $gatewayResolver->gatewaysForDialplans($items->getCollection()->pluck('dialplan_uuid'));
+
+        $items->getCollection()->each(function (Dialplans $dialplan) use ($gateways) {
             $enabled = $dialplan->getRawOriginal('dialplan_enabled') ?: 'false';
             $dialplan->setAttribute('dialplan_enabled_raw', $enabled);
             $dialplan->setAttribute('enabled_label', $enabled === 'true' ? __('Enabled') : __('Disabled'));
+            $dialplan->setAttribute('gateways', $gateways[$dialplan->dialplan_uuid] ?? []);
         });
 
         return $items;
     }
 
-    public function getItemOptions(Request $request): JsonResponse
+    public function getItemOptions(Request $request, GatewayReferenceResolver $gatewayResolver): JsonResponse
     {
         $itemUuid = $request->input('itemUuid', $request->input('item_uuid'));
 
@@ -323,6 +327,7 @@ class DialplanController extends Controller
             'context_options' => $this->contextOptions(),
             'application_options' => $this->applicationOptions(),
             'condition_options' => $this->conditionOptions(),
+            ...$this->gatewayPickerData($gatewayResolver, $itemPayload['dialplan_details'] ?? []),
             'routes' => [
                 'store_route' => route('dialplans.store'),
                 'update_route' => $itemUuid ? route('dialplans.update', ['dialplan' => $item->dialplan_uuid]) : null,
@@ -638,6 +643,65 @@ class DialplanController extends Controller
             ->map(fn ($value) => ['value' => $value, 'label' => $value])
             ->values()
             ->all();
+    }
+
+    /**
+     * Gateway labels and picker options for the dialplan editor.
+     *
+     * Labels cover the gateways this dialplan references plus the gateways the
+     * user may pick for outbound routes, so a pasted gateway UUID also resolves.
+     * Options group the same gateways by account. Only enabled gateways in the
+     * user's scope can be picked; the rest are listed disabled so a saved value
+     * still shows its name.
+     *
+     * @return array{gateway_labels: array, gateway_options: array}
+     */
+    private function gatewayPickerData(GatewayReferenceResolver $gatewayResolver, array $details): array
+    {
+        $referenced = collect($details)
+            ->flatMap(fn (array $detail) => GatewayReferenceResolver::extractUuids($detail['dialplan_detail_data'] ?? null));
+
+        $selectable = Gateways::query()
+            ->when(!userCheckPermission('outbound_route_any_gateway'), function ($query) {
+                $query->where('domain_uuid', session('domain_uuid'));
+            })
+            ->pluck('gateway_uuid')
+            ->map(fn ($uuid) => strtolower((string) $uuid));
+
+        $labels = $gatewayResolver->labels($referenced->merge($selectable));
+        $selectableSet = $selectable->flip();
+        $currentDomain = strtolower((string) session('domain_uuid'));
+
+        $options = collect($labels)
+            ->reject(fn (array $label) => $label['missing'])
+            ->map(fn (array $label, string $uuid) => $label + [
+                'uuid' => $uuid,
+                'pickable' => $label['enabled'] && $selectableSet->has($uuid),
+            ])
+            // Current account first, then global gateways, then other accounts.
+            ->sortBy(fn (array $gateway) => [
+                $gateway['domain_uuid'] === null ? 1 : ($gateway['domain_uuid'] === $currentDomain ? 0 : 2),
+                mb_strtolower((string) $gateway['account']),
+                mb_strtolower((string) $gateway['name']),
+            ])
+            ->groupBy(fn (array $gateway) => $gateway['account'] ?: __('Global'))
+            ->map(fn ($items, $label) => [
+                'label' => $label,
+                'items' => $items->map(fn (array $gateway) => [
+                    'value' => $gateway['uuid'],
+                    'label' => $gateway['enabled']
+                        ? $gateway['name']
+                        : __(':name (disabled)', ['name' => $gateway['name']]),
+                    'disabled' => !$gateway['pickable'],
+                ])->values()->all(),
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'gateway_labels' => $labels,
+            'gateway_options' => $options,
+        ];
     }
 
     private function outboundRouteGatewayOptions(): array

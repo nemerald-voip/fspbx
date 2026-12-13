@@ -41,7 +41,7 @@
                                 </div>
                             </div>
 
-                            <div v-if="!loading" ref="formContainer$" @keydown.enter.capture="handleEnterSubmit">
+                            <div v-if="!loading">
                                 <Vueform :locale="formLocale" @mounted="form => form.disableValidation()" ref="form$" :endpoint="submitForm" @vue:mounted="handleFormMounted"
                                     @success="handleSuccess" @error="handleError" @response="handleResponse"
                                     :display-errors="false" :default="defaultValues">
@@ -267,7 +267,13 @@
                                                                         <TextElement name="data" :label="$t(&quot;Arguments&quot;)"
                                                                             :placeholder="$t(&quot;Application data&quot;)"
                                                                             :floating="false"
-                                                                            :columns="{ default: { container: 12 }, sm: { container: 9 }, xl: { container: 7 } }" />
+                                                                            :columns="{ default: { container: 12 }, sm: { container: 9 }, xl: { container: 7 } }">
+                                                                            <template #after="{ el$ }">
+                                                                                <GatewayReferenceHint :value="el$.value" :labels="gatewayLabels"
+                                                                                    :options="gatewayOptions" :can-add="isBridgeAction(el$)"
+                                                                                    @update:value="el$.update($event)" />
+                                                                            </template>
+                                                                        </TextElement>
 
                                                                         <ToggleElement name="inline" :label="$t(&quot;Inline&quot;)"
                                                                             :columns="{ default: { container: 6 }, sm: { container: 2 }, xl: { container: 1 } }"
@@ -311,7 +317,13 @@
                                                                         <TextElement name="data" :label="$t(&quot;Arguments&quot;)"
                                                                             :placeholder="$t(&quot;Application data&quot;)"
                                                                             :floating="false"
-                                                                            :columns="{ default: { container: 12 }, sm: { container: 9 }, xl: { container: 7 } }" />
+                                                                            :columns="{ default: { container: 12 }, sm: { container: 9 }, xl: { container: 7 } }">
+                                                                            <template #after="{ el$ }">
+                                                                                <GatewayReferenceHint :value="el$.value" :labels="gatewayLabels"
+                                                                                    :options="gatewayOptions" :can-add="isBridgeAction(el$)"
+                                                                                    @update:value="el$.update($event)" />
+                                                                            </template>
+                                                                        </TextElement>
 
                                                                         <ToggleElement name="inline" :label="$t(&quot;Inline&quot;)"
                                                                             :columns="{ default: { container: 12 }, sm: { container: 6 }, xl: { container: 1 } }"
@@ -389,6 +401,7 @@ import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } fro
 import { ClipboardDocumentIcon } from "@heroicons/vue/24/outline";
 import { XMarkIcon } from "@heroicons/vue/24/solid";
 import AceEditor from "@generalComponents/AceEditor.vue";
+import GatewayReferenceHint from "@generalComponents/GatewayReferenceHint.vue";
 
 const formLocale = useVueformLocale();
 
@@ -409,7 +422,6 @@ const props = defineProps({
 const emit = defineEmits(["close", "error", "success", "refresh-data", "saved"]);
 
 const form$ = ref(null);
-const formContainer$ = ref(null);
 const submitMode = ref("builder");
 const pendingTabName = ref(null);
 const xmlEditorTheme = ref("chrome");
@@ -473,6 +485,19 @@ const domainOptions = computed(() => props.options?.domain_options ?? []);
 const contextOptions = computed(() => props.options?.context_options ?? []);
 const conditionOptions = computed(() => props.options?.condition_options ?? []);
 const applicationOptions = computed(() => props.options?.application_options ?? []);
+const gatewayLabels = computed(() => props.options?.gateway_labels ?? {});
+const gatewayOptions = computed(() => props.options?.gateway_options ?? []);
+
+// Reads another field of the same action row, e.g. its application.
+const siblingElement = (el$, name) => {
+    if (!el$?.path || !el$?.form$) {
+        return null;
+    }
+
+    return el$.form$.el$(el$.path.replace(/[^.]+$/, name)) ?? null;
+};
+
+const isBridgeAction = (el$) => String(siblingElement(el$, "application")?.value ?? "").trim().toLowerCase() === "bridge";
 
 const conditionTagOptions = computed(() => [
     { value: "condition", label: trans("Condition") },
@@ -498,39 +523,6 @@ const defaultXmlTemplate = (item = {}) => {
 const prepareSubmit = (mode, tabName) => {
     submitMode.value = mode;
     pendingTabName.value = tabName;
-};
-
-const isVisible = (element) => {
-    return Boolean(element.offsetParent || element.getClientRects().length);
-};
-
-const shouldKeepEnterInField = (target) => {
-    if (!(target instanceof Element)) {
-        return false;
-    }
-
-    return Boolean(target.closest("textarea, [contenteditable='true'], .ace_editor, .ace_text-input"));
-};
-
-const handleEnterSubmit = (event) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-        return;
-    }
-
-    if (shouldKeepEnterInField(event.target)) {
-        return;
-    }
-
-    const saveButton = Array.from(formContainer$.value?.querySelectorAll("button") ?? [])
-        .find((button) => button.textContent?.trim() === "Save" && isVisible(button));
-
-    if (!saveButton) {
-        return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    saveButton.click();
 };
 
 const handleFormMounted = () => {

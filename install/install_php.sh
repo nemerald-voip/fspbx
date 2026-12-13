@@ -7,6 +7,8 @@ print_error(){ echo -e "${RED}$1${RESET}"; }
 print_warn(){ echo -e "${YELLOW}$1${RESET}"; }
 has_cmd(){ command -v "$1" >/dev/null 2>&1; }
 
+readonly php84_minimum_version="8.4.28"
+
 require_root() {
   if [ "${EUID:-$(id -u)}" -ne 0 ]; then
     print_error "Please run as root: sudo bash $0"
@@ -115,12 +117,32 @@ install_esl_php84_via_installer() {
   fi
 }
 
+check_php84_candidates() {
+  local package candidate
+  for package in php8.4-cli php8.4-fpm php8.4-common; do
+    candidate="$(LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ {print $2; exit}')"
+    if [[ -z "$candidate" || "$candidate" == '(none)' ]] ||
+        ! dpkg --compare-versions "${candidate#*:}" ge "$php84_minimum_version"; then
+      print_error "${package}: candidate ${candidate:-unavailable} does not provide PHP ${php84_minimum_version}. Check this server's PHP repository."
+      return 1
+    fi
+  done
+}
+
+check_php84_versions() {
+  local cli="${1:-php8.4}" fpm_version
+  fpm_version="$(php-fpm8.4 -v | awk '/^PHP / {print $2; exit}')" || return 1
+  "$cli" -r '
+    [, $minimum, $fpm] = $argv;
+    printf("PHP CLI %s, FPM %s (minimum %s).\n", PHP_VERSION, $fpm, $minimum);
+    $cliOk = str_starts_with(PHP_VERSION, "8.4.") && version_compare(PHP_VERSION, $minimum, ">=");
+    $fpmOk = str_starts_with($fpm, "8.4.") && version_compare($fpm, $minimum, ">=");
+    exit($cliOk && $fpmOk ? 0 : 1);
+  ' -- "$php84_minimum_version" "$fpm_version"
+}
+
 upgrade_php84_packages() {
-  # Patch the existing installation without running the fresh-install setup.
-  # CVE-2026-109618 and CVE-2026-109619 are fixed in PHP 8.4.27.
-  local minimum_version="8.4.27"
-  local ID="" VERSION_ID="" package status version candidate package_rows
-  local cli_version fpm_version
+  local ID="" VERSION_ID="" package status source version package_rows
   local -a packages=()
   local -a apt_options=(
     -o DPkg::Lock::Timeout=60
@@ -142,15 +164,6 @@ upgrade_php84_packages() {
 
   export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 
-  # Use exact installed package names, including extensions with their own
-  # version numbering. Do not install another PHP branch or change repositories.
-  package_rows="$(dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n' 'php8.4*' 2>/dev/null || true)"
-  while IFS=$'\t' read -r status package version; do
-    if [[ "$status" == installed ]]; then
-      packages+=("$package")
-    fi
-  done <<< "$package_rows"
-
   for package in php8.4-cli php8.4-fpm php8.4-common; do
     status="$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)"
     if [[ "$status" != installed ]]; then
@@ -159,6 +172,15 @@ upgrade_php84_packages() {
     fi
   done
 
+  # Independently packaged extensions such as Redis can pull in another PHP
+  # branch through a metapackage. Only request binaries built from php8.4.
+  package_rows="$(dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${source:Package}\n' 'php8.4*')"
+  while IFS=$'\t' read -r status package source; do
+    if [[ "$status" == installed && "$source" == php8.4 ]]; then
+      packages+=("$package")
+    fi
+  done <<< "$package_rows"
+
   print_success "Refreshing package lists for the Debian ${VERSION_ID} PHP 8.4 update..."
   # A failed unrelated repository must not prevent installing a patched PHP
   # candidate. Keep APT authentication enabled and verify the installed version.
@@ -166,33 +188,23 @@ upgrade_php84_packages() {
     print_warn "Some package lists could not be refreshed. Checking available PHP packages; APT signature verification remains enabled."
   fi
 
-  for package in php8.4-cli php8.4-fpm php8.4-common; do
-    candidate="$(apt-cache policy "$package" | awk '/Candidate:/ {print $2; exit}')"
-    if [[ -z "$candidate" || "$candidate" == '(none)' ]] ||
-        ! dpkg --compare-versions "${candidate#*:}" ge "$minimum_version"; then
-      print_error "${package}: candidate ${candidate:-unavailable} does not provide PHP ${minimum_version}. Check this server's PHP repository."
-      return 1
-    fi
-  done
+  check_php84_candidates
 
   print_success "Upgrading installed PHP 8.4 packages (configuration files are preserved)..."
   apt-get "${apt_options[@]}" install -y --only-upgrade --no-install-recommends --no-remove "${packages[@]}"
 
   for package in php8.4-cli php8.4-fpm php8.4-common; do
     version="$(dpkg-query -W -f='${Version}' "$package")"
-    if ! dpkg --compare-versions "${version#*:}" ge "$minimum_version"; then
-      print_error "${package} is still ${version}; PHP ${minimum_version} or newer is required."
+    if ! dpkg --compare-versions "${version#*:}" ge "$php84_minimum_version"; then
+      print_error "${package} is still ${version}; PHP ${php84_minimum_version} or newer is required."
       return 1
     fi
   done
 
   # Check the binaries launched after installation, not the PHP process that
   # started app:update (which continues using its original executable).
-  cli_version="$(php8.4 -r 'echo PHP_VERSION;')"
-  fpm_version="$(php-fpm8.4 -v | awk '/^PHP / {print $2; exit}')"
-  if ! dpkg --compare-versions "$cli_version" ge "$minimum_version" ||
-      ! dpkg --compare-versions "$fpm_version" ge "$minimum_version"; then
-    print_error "The PHP CLI/FPM binaries are not both running version ${minimum_version} or newer."
+  if ! check_php84_versions; then
+    print_error "The PHP CLI/FPM binaries are not both running version ${php84_minimum_version} or newer."
     return 1
   fi
 
@@ -201,23 +213,33 @@ upgrade_php84_packages() {
   if has_cmd systemctl; then
     systemctl restart php8.4-fpm
     systemctl is-active --quiet php8.4-fpm
+    if systemctl is-active --quiet fspbx-sip-firewall.service; then
+      print_success "Restarting the active FS PBX SIP firewall to load the updated PHP runtime..."
+      if ! systemctl try-restart fspbx-sip-firewall.service; then
+        print_warn "Could not restart the FS PBX SIP firewall. Check systemctl status fspbx-sip-firewall.service."
+      fi
+    fi
   else
     service php8.4-fpm restart
     service php8.4-fpm status
   fi
 
-  print_success "PHP security update verified: CLI ${cli_version}, FPM ${fpm_version}."
+  print_success "PHP security update verified."
   print_warn "Long-running PHP workers must also restart. app:update handles the standard FS PBX workers."
 }
 
 # ---------------- MAIN ----------------
 if [[ $# -gt 0 ]]; then
+  if [[ $# -eq 1 && "$1" == --check-version ]]; then
+    check_php84_versions
+    exit 0
+  fi
   if [[ $# -eq 1 && "$1" == --upgrade-only ]]; then
     require_root
     upgrade_php84_packages
     exit 0
   fi
-  print_error "Usage: bash $0 [--upgrade-only]"
+  print_error "Usage: bash $0 [--upgrade-only|--check-version]"
   exit 1
 fi
 
@@ -234,6 +256,7 @@ else
 fi
 
 # Install PHP 8.4 + extensions required by FS PBX
+check_php84_candidates
 print_success "Installing PHP 8.4 + extensions..."
 apt-get install -y --no-install-recommends \
   php8.4 php8.4-cli php8.4-fpm \
@@ -242,6 +265,17 @@ apt-get install -y --no-install-recommends \
   php8.4-zip \
   php8.4-redis php8.4-igbinary php8.4-inotify \
   imagemagick php8.4-imagick php8.4-dev
+
+# Select the CLI that Composer and Artisan will use.
+if has_cmd update-alternatives; then
+  update-alternatives --set php /usr/bin/php8.4
+  [ -x /usr/bin/phpize8.4 ] && update-alternatives --set phpize /usr/bin/phpize8.4 >/dev/null 2>&1 || true
+  [ -x /usr/bin/php-config8.4 ] && update-alternatives --set php-config /usr/bin/php-config8.4 >/dev/null 2>&1 || true
+fi
+if ! check_php84_versions php; then
+  print_error "Fresh installations require PHP 8.4 CLI and FPM at ${php84_minimum_version} or newer."
+  exit 1
+fi
 
 # Apply FS PBX overrides
 apply_fspbx_php84_ini_overrides
@@ -257,15 +291,7 @@ else
   service php8.4-fpm restart
 fi
 
-# Set CLI alternatives to 8.4 (non-interactive)
-if has_cmd update-alternatives; then
-  [ -x /usr/bin/php8.4 ] && update-alternatives --set php /usr/bin/php8.4 >/dev/null 2>&1 || true
-  [ -x /usr/bin/phpize8.4 ] && update-alternatives --set phpize /usr/bin/phpize8.4 >/dev/null 2>&1 || true
-  [ -x /usr/bin/php-config8.4 ] && update-alternatives --set php-config /usr/bin/php-config8.4 >/dev/null 2>&1 || true
-fi
-
 # Install ESL (custom module)
 install_esl_php84_via_installer
 
 print_success "PHP 8.4 installation completed successfully."
-php8.4 -v | head -n 2 || true

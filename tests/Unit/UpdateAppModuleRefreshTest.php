@@ -8,6 +8,7 @@ use App\Console\Commands\Updates\Update233;
 use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
 use App\Console\Commands\Updates\Update236;
+use App\Console\Commands\Updates\Update238;
 use App\Models\ProFeatures;
 use App\Services\GitHubApiService;
 use App\Services\KeygenAPIService;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Nwidart\Modules\Facades\Module;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -140,6 +142,60 @@ class UpdateAppModuleRefreshTest extends TestCase
             $this->assertSame($installed === '2.3.2' && $release === '2.3.3',
                 str_contains($this->output->fetch(), 'Applying update steps for version 2.3.3'));
         }
+    }
+
+    public function test_http_jail_migration_runs_once_when_crossing_238_on_a_fail2ban_host(): void
+    {
+        File::shouldReceive('isDirectory')->twice()->with('/etc/fail2ban')->andReturn(false, true);
+        Process::fake();
+        $service = $this->createStub(ProFeaturesService::class);
+        $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
+        $this->app->instance(ProFeaturesService::class, $service);
+        $migration = ['python3', $this->directory.'/install/fail2ban/configure.py', '--upgrade'];
+
+        $upgrades = [
+            ['2.3.7', '2.3.7', 0, 0],
+            ['2.3.7', '2.3.8', 0, 1], // First host has no Fail2Ban configuration.
+            ['2.3.7', '2.3.8', 1, 2],
+            ['2.3.8', '2.3.8', 1, 2],
+        ];
+        $probe = ['bash', $this->directory.'/install/install_php.sh', '--check-version'];
+        foreach ($upgrades as [$installed, $release, $runs, $phpChecks]) {
+            config(['app.version' => $installed]);
+            file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
+            $this->command()->handle();
+            Process::assertRanTimes(fn ($process) => $process->command === $migration, $runs);
+            Process::assertRanTimes(fn ($process) => $process->command === $probe, $phpChecks);
+        }
+    }
+
+    public static function phpPatchResults(): array
+    {
+        return [
+            'already patched' => [0, 0, 0, []],
+            'upgraded' => [1, 0, 1, ['reverb', 'fs-cdr-service', 'fs-esl-listener-emergency', 'fs-esl-listener-call-webhooks']],
+            'packages unavailable' => [1, 100, 1, []],
+        ];
+    }
+
+    #[DataProvider('phpPatchResults')]
+    public function test_238_php_patch_is_conditional_and_best_effort(int $probeStatus, int $aptStatus, int $patches, array $workers): void
+    {
+        File::shouldReceive('isDirectory')->once()->with('/etc/fail2ban')->andReturn(false);
+        $script = $this->directory.'/install/install_php.sh';
+        $patch = ['bash', $script, '--upgrade-only'];
+        Process::fake(fn ($process) => match ($process->command) {
+            ['bash', $script, '--check-version'] => Process::result(exitCode: $probeStatus),
+            $patch => Process::result(exitCode: $aptStatus),
+        });
+        if ($aptStatus !== 0) {
+            $this->expectOutputRegex('/retry: sudo bash .*install_php\.sh --upgrade-only/');
+        }
+
+        $update = new Update238();
+        $this->assertTrue($update->apply());
+        Process::assertRanTimes(fn ($process) => $process->command === $patch, $patches);
+        $this->assertSame($workers, $update->getSupervisorProgramsToRestart());
     }
 
     public function test_only_crossing_235_checks_the_legacy_unit_and_runs_the_handoff(): void

@@ -32,6 +32,7 @@ use App\Services\FreeswitchEslService;
 use App\Services\SipRegistrationSummaryService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Throwable;
 
 class DashboardController extends Controller
 {
@@ -308,95 +309,114 @@ class DashboardController extends Controller
             }) ? 'paused' : 'running';
         }
 
-        //if superuser get registration status
+        // Server-wide details for the superadmin Global Info panel
         if (isSuperAdmin()) {
-            // Get Disk Usage
-            $totalDiskSpace = disk_total_space("/");
-            if ($totalDiskSpace > 0) {
-                $data['diskfree'] = disk_free_space(".") / 1073741824;
-                $data['disktotal'] = $totalDiskSpace / 1073741824;
-                $data['diskused'] = $data['disktotal'] - $data['diskfree'];
-                $diskusage = round($data['diskused'] / $data['disktotal'] * 100);
-                $data['diskusage'] = $diskusage;
+            $parser = (new Linfo)->getParser();
 
-                if ($diskusage <= 60) {
-                    $data['diskusagecolor'] = "bg-success";
-                } elseif ($diskusage > 60 && $diskusage <= 75) {
-                    $data['diskusagecolor'] = "bg-warning";
-                } elseif ($diskusage > 75) {
-                    $data['diskusagecolor'] = "bg-danger";
-                }
-            } else {
-                $data['diskusage'] = 0;
-                $data['diskusagecolor'] = "bg-danger";  // Handle total space being zero
-            }
+            $diskTotal = (float) (@disk_total_space('/') ?: 0);
+            $data['disk'] = $this->usage($diskTotal - (float) (@disk_free_space('/') ?: 0), $diskTotal);
 
-            // Get RAM usage
-            $linfo = new Linfo;
-            $parser = $linfo->getParser();
-            $parser->determineCPUPercentage();
             $ram = $parser->getRam();
+            $data['memory'] = $this->usage(($ram['total'] ?? 0) - ($ram['free'] ?? 0), $ram['total'] ?? 0);
+            $data['swap'] = $this->usage(($ram['swapTotal'] ?? 0) - ($ram['swapFree'] ?? 0), $ram['swapTotal'] ?? 0);
 
-            if ($ram['total'] > 0) {
-                $data['ramfree'] = $ram['free'] / 1073741824;
-                $data['ramtotal'] = $ram['total'] / 1073741824;
-                $data['ramused'] = $data['ramtotal'] - $data['ramfree'];
-                $data['ramusage'] = round($data['ramused'] / $data['ramtotal'] * 100);
+            $cpuInfo = (string) @file_get_contents('/proc/cpuinfo');
+            $data['core_count'] = preg_match_all('/^processor\s*:/m', $cpuInfo) ?: null;
+            $load = $parser->getLoad();
+            $data['load'] = isset($load['now']) ? (float) $load['now'] : null;
 
-                if ($data['ramusage'] <= 60) {
-                    $data['ramusagecolor'] = "bg-success";
-                } elseif ($data['ramusage'] > 60 && $data['ramusage'] <= 75) {
-                    $data['ramusagecolor'] = "bg-warning";
-                } elseif ($data['ramusage'] > 75) {
-                    $data['ramusagecolor'] = "bg-danger";
-                }
-            } else {
-                $data['ramusage'] = 0;
-                $data['ramusagecolor'] = "bg-danger";  // Handle total RAM being zero
-            }
-
-            if ($ram['swapTotal'] > 0) {
-                $data['swapfree'] = $ram['swapFree'] / 1073741824;
-                $data['swaptotal'] = $ram['swapTotal'] / 1073741824;
-                $data['swapused'] = $data['swaptotal'] - $data['swapfree'];
-                $data['swapusage'] = round($data['swapused'] / $data['swaptotal'] * 100);
-
-                if ($data['swapusage'] <= 60) {
-                    $data['swapusagecolor'] = "bg-success";
-                } elseif ($data['swapusage'] > 60 && $data['swapusage'] <= 75) {
-                    $data['swapusagecolor'] = "bg-warning";
-                } elseif ($data['swapusage'] > 75) {
-                    $data['swapusagecolor'] = "bg-danger";
-                }
-            } else {
-                $data['swapusage'] = 0;
-                $data['swapusagecolor'] = "bg-danger";  // Handle swap total being zero
-            }
-
-            //Get CPU load
-            $data['cpuload'] = $parser->getLoad();
-
-            //Get domain total count
-            $data['domain_count'] = Session::get("domains")->count();
-            // Get extension total count
-            $data['extension_count'] = Extensions::get()->count();
-
-            //Get core count
-            $data['core_count'] = trim(shell_exec("grep -P '^physical id' /proc/cpuinfo|wc -l"));
-
-            // Get uptime
             $uptime = $parser->getUpTime();
-            $diff = Carbon::now()->diff(Carbon::createFromTimestamp($uptime['bootedTimestamp']));
-            // Format the difference
-            $formattedDiff = sprintf('%dd %dh %dm', $diff->days, $diff->h, $diff->i);
-            $data['uptime'] = $formattedDiff;
+            $data['uptime'] = isset($uptime['bootedTimestamp'])
+                ? $this->formatUptime(Carbon::now()->diff(Carbon::createFromTimestamp($uptime['bootedTimestamp'])))
+                : null;
 
-            // Get the hostname of the server
+            $data['domain_count'] = Session::get("domains")->count();
+            $data['extension_count'] = Extensions::count();
+
             $data['hostname'] = gethostname();
-
+            $data['os'] = $this->osName();
             $data['version'] = config('app.version');
+            $data['php_version'] = PHP_VERSION;
+            $data['database_version'] = $this->databaseVersion();
+            $data['freeswitch'] = $this->freeswitchInfo();
+            $data['system_page'] = userCheckPermission('system_view_info') ? route('system.index') : null;
         }
         return $data;
+    }
+
+    /** Used/total in GB plus a whole percentage, or null when the total is unknown. */
+    private function usage(float|int $used, float|int $total): ?array
+    {
+        if ($total <= 0) {
+            return null;
+        }
+
+        return [
+            'used' => round($used / 1073741824, 1),
+            'total' => round($total / 1073741824, 1),
+            'percent' => (int) round(max($used, 0) / $total * 100),
+        ];
+    }
+
+    private function formatUptime(\DateInterval $interval): string
+    {
+        return sprintf('%dd %dh %dm', $interval->days, $interval->h, $interval->i);
+    }
+
+    private function osName(): ?string
+    {
+        $release = (string) @file_get_contents('/etc/os-release');
+
+        return preg_match('/^PRETTY_NAME=["\']?(.+?)["\']?$/m', $release, $matches) ? $matches[1] : null;
+    }
+
+    /** PostgreSQL server version without the distribution build suffix, e.g. "17.7". */
+    private function databaseVersion(): ?string
+    {
+        try {
+            $version = (string) DB::selectOne('SHOW server_version')?->server_version;
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $version !== '' ? strtok($version, ' ') : null;
+    }
+
+    /**
+     * FreeSWITCH version, uptime, and active calls across all domains, or null
+     * when the event socket cannot be reached.
+     */
+    private function freeswitchInfo(): ?array
+    {
+        $esl = new FreeswitchEslService();
+        if (!$esl->isConnected()) {
+            return null;
+        }
+
+        try {
+            $version = (string) $esl->rawCommand('api version');
+            $status = (string) $esl->rawCommand('api status');
+            $calls = (string) $esl->rawCommand('api show calls count');
+        } catch (Throwable $e) {
+            logger('Dashboard FreeSWITCH info failed: ' . $e->getMessage());
+            return null;
+        } finally {
+            $esl->disconnect();
+        }
+
+        // "UP 0 years, 1 day, 8 hours, 9 minutes, 44 seconds, ..."
+        $uptime = null;
+        if (preg_match('/^UP\s+(\d+)\s+years?,\s+(\d+)\s+days?,\s+(\d+)\s+hours?,\s+(\d+)\s+minutes?/m', $status, $m)) {
+            $uptime = sprintf('%dd %dh %dm', $m[1] * 365 + $m[2], $m[3], $m[4]);
+        }
+
+        return [
+            'version' => preg_match('/Version\s+(\d+(?:\.\d+)+)/', $version, $m) ? $m[1] : null,
+            'build' => preg_match('/\(git\s+([0-9a-f]{7,})/i', $version, $m) ? $m[1] : null,
+            'version_full' => trim($version) ?: null,
+            'uptime' => $uptime,
+            'active_calls' => preg_match('/(\d+)\s+total/', $calls, $m) ? (int) $m[1] : null,
+        ];
     }
 
     public function getCompanyData()

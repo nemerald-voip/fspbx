@@ -74,7 +74,7 @@ The project continues to evolve as more FusionPBX-era functionality is redesigne
 Before installing FS PBX, make sure the server meets these minimum requirements:
 
 - **Debian 12 or Debian 13**
-- **PHP 8.4.27 minimum** for CLI and PHP-FPM. The installer configures PHP 8.4.
+- New installations use **PHP 8.4.28 or later in the 8.4 series** for both CLI and PHP-FPM.
 - **4 GB RAM**
 - **30 GB disk space**
 

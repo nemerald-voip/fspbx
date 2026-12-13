@@ -89,7 +89,7 @@ done
 iptables -A INPUT -p tcp --dport 22 -j ACCEPT      # SSH
 iptables -A INPUT -p tcp --dport 80 -j ACCEPT      # HTTP
 iptables -A INPUT -p tcp --dport 443 -j ACCEPT     # HTTPS
-iptables -A INPUT -p tcp --dport 7443 -j ACCEPT    # Web GUI
+iptables -A INPUT -p tcp --dport 7443 -j ACCEPT    # secure WebSocket
 iptables -A INPUT -p tcp --dport 5060:5091 -j ACCEPT  # SIP TCP
 iptables -A INPUT -p udp --dport 5060:5091 -j ACCEPT  # SIP UDP
 iptables -A INPUT -p tcp --dport 35000 -j ACCEPT      # SIP TCP

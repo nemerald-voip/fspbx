@@ -64,7 +64,7 @@ class Update210PhpUpgradeTest extends TestCase
         Process::assertRan(fn ($process) => $process->command === [
             'bash', $this->directory.'/install/install_php.sh', '--upgrade-only',
         ] && $process->timeout === 1800);
-        $this->assertSame(['fs-cdr-service', 'fs-esl-listener-emergency', 'reverb'], $update->getSupervisorProgramsToRestart());
+        $this->assertSame(['reverb', 'fs-cdr-service', 'fs-esl-listener-emergency', 'fs-esl-listener-call-webhooks'], $update->getSupervisorProgramsToRestart());
     }
 
     public function test_package_failure_warns_and_does_not_block_the_application_update(): void

@@ -74,6 +74,7 @@ use App\Console\Commands\Updates\Update233;
 use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
 use App\Console\Commands\Updates\Update236;
+use App\Console\Commands\Updates\Update238;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0925;
@@ -95,6 +96,11 @@ use Symfony\Component\Process\Process;
 
 class UpdateApp extends Command
 {
+    // Horizon has its own termination signal. Optional modules declare their workers separately.
+    public const PHP_SUPERVISOR_PROGRAMS = [
+        'reverb', 'fs-cdr-service', 'fs-esl-listener-emergency', 'fs-esl-listener-call-webhooks',
+    ];
+
     /**
      * The name and signature of the console command.
      *
@@ -240,12 +246,13 @@ class UpdateApp extends Command
             '2.3.4' => Update234::class,
             '2.3.5' => Update235::class,
             '2.3.6' => Update236::class,
+            '2.3.8' => Update238::class,
             // Add more versions as needed
         ];
 
         $frameworkUpgraded = getenv('FSPBX_LARAVEL_11_UPGRADE') === '1';
         $supervisorProgramsToRestart = $frameworkUpgraded
-            ? ['reverb', 'fs-cdr-service', 'fs-esl-listener-emergency', 'fs-esl-listener-call-webhooks']
+            ? self::PHP_SUPERVISOR_PROGRAMS
             : [];
 
         foreach ($updateSteps as $version => $updateClass) {
