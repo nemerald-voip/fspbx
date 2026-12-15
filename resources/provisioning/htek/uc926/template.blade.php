@@ -1,4 +1,4 @@
-{{-- version: 1.1.2 --}}
+{{-- version: 1.1.6 --}}
 
 @switch($flavor)
 
@@ -11,6 +11,13 @@
         $number >= 1 && $number <= 4 && ($line['user_id'] ?? $line['auth_id'] ?? '') !== ''
     );
     $lines = $accounts->all();
+    $ringTone = (string) ($settings['htek_ring_tones'] ?? '');
+    $hasRingTone = preg_match('/^[0-8]$/D', $ringTone);
+    $accountRingTone = $settings['htek_account1_ring_tone'] ?? 1;
+    // FS PBX ships Ring 1 for Account 1. Use Default so the phone-wide selection can play.
+    if ($hasRingTone && (string) $accountRingTone === '1') {
+        $accountRingTone = 0;
+    }
     $address = static function ($host, $port) {
         if (!$host || !$port || preg_match('/^(?:\\[[^\\]]+\\]|[^:]+):\\d+$/', $host)) {
             return $host ?? '';
@@ -60,7 +67,11 @@
     <config version="1">
         <!--Account1/Basic-->
         <P271 para="Account1.Active">{{ isset($lines[1]) ? 1 : 0 }}</P271>
-        <P47 para="Account1.Sipserver">{{ isset($lines[1]) ? $address(($lines[1]['server_address_primary'] ?? '') ?: ($lines[1]['server_address'] ?? $domain_name), $lines[1]['sip_port'] ?? null) : '' }}</P47>
+        @if(isset($lines[1]['server_address']))
+        <P47 para="Account1.Sipserver">{{ $lines[1]['server_address'] }}</P47>
+        @else
+        <P47 para="Account1.Sipserver" />
+        @endif
         <P967 para="Account1.FailoverSipserver">{{ $address($lines[1]['server_address_secondary'] ?? null, $lines[1]['sip_port'] ?? null) }}</P967>
         <P8851 para="Account1.SecondFailoverSipserver" />
         <P4567 para="Account1.PreferPrimaryServer">1</P4567>
@@ -111,11 +122,7 @@
         <P291 para="Account1.SymmetricRTP">0</P291>
         <P133 para="Account1.JitterBufferType">1</P133>
         <P132 para="Account1.JitterBufferLength">1</P132>
-        @if(isset($settings['htek_account1_ring_tone']))
-        <P104 para="Account1.AccountRingTone">{{ $settings['htek_account1_ring_tone'] }}</P104>
-        @else
-        <P104 para="Account1.AccountRingTone">1</P104>
-        @endif
+        <P104 para="Account1.AccountRingTone">{{ $accountRingTone }}</P104>
         <P185 para="Account1.RingTimeout">60</P185>
         <P72 para="Account1.Use#AsDialKey">1</P72>
         <P4200 para="Account1.DialPlan">{[x*]+}</P4200>
@@ -794,11 +801,7 @@
         <P8683 para="Preference.BacklightTime">0</P8683>
         <P8940 para="Preference.ScreenTimeOut">{{ $settings['htek_screentimeout'] ?? 4 }}</P8940>
         <P8950 para="Preference.ScreenSaverType">1</P8950>
-        @if(isset($settings['htek_account1_ringtone']))
-        <P8721 para="Account1.AccountRingTone">{{ $settings['htek_account1_ringtone'] }}</P8721>
-        @else
-        <P8721 para="Account1.AccountRingTone">2</P8721>
-        @endif
+        <P8721 para="Preference.RingTones">{{ $hasRingTone ? $ringTone : 2 }}</P8721>
         <P85 para="Preference.NoKeyEntryTimeout">{{ $settings['htek_preference_nokeyentrytimeout'] ?? '' }}</P85>
         <P3734 para="Preference.LEDPowerStatus">1</P3734>
         <P3735 para="Preference.LEDRingingStatus">1</P3735>
@@ -1136,7 +1139,11 @@
         <P20165 para="FirmwareUpGrade.PnPActive">1</P20165>
         <P20172 para="Preference.VmTransfer">0</P20172>
         <P20173 para="Preference.VmTransferCode" />
+        @if(filled($settings['htek_ring_server_path'] ?? null))
+        <P20174 para="FirmwareUpGrade.RingUrl">{{ $settings['htek_ring_server_path'] }}</P20174>
+        @else
         <P20174 para="FirmwareUpGrade.RingUrl" />
+        @endif
         <P20175 para="FirmwareUpGrade.LanguageUrl" />
         <P20176 para="FirmwareUpGrade.HlpresUrl" />
         <P20177 para="FirmwareUpGrade.ExpPresUrl" />

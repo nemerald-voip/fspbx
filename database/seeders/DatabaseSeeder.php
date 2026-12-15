@@ -2469,6 +2469,22 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'htek_ring_server_path',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => '',
+                'default_setting_enabled'       => false,
+                'default_setting_description'   => 'Ring Server Path used by HTEK phones to download ringtones.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
+                'default_setting_subcategory'   => 'htek_ring_tones',
+                'default_setting_name'          => 'numeric',
+                'default_setting_value'         => '4',
+                'default_setting_enabled'       => false,
+                'default_setting_description'   => 'HTEK Settings > Ring Tones. Use 4–8 for ring4.bin through ring8.bin from the Ring Server Path, 1–3 for built-in tones, or 0 for Default.',
+            ],
+            [
+                'default_setting_category'      => 'provision',
                 'default_setting_subcategory'   => 'yealink_t3_firmware',
                 'default_setting_name'          => 'text',
                 'default_setting_value'         => '',

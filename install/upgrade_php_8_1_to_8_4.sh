@@ -154,8 +154,7 @@ install_esl_php84_via_installer() {
     print_error "ESL installer not found: $installer"
     exit 1
   fi
-  chmod +x "$installer" || true
-  
+
   print_success "Running ESL Installer..."
   bash "$installer" || true
 

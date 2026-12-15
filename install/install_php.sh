@@ -108,8 +108,6 @@ install_esl_php84_via_installer() {
     exit 1
   fi
 
-  chmod +x "$installer" || true
-
   print_success "Installing ESL via: $installer"
   if ! bash "$installer"; then
     print_error "ESL installer failed."
