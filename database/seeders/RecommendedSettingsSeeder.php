@@ -2199,10 +2199,6 @@ class RecommendedSettingsSeeder extends Seeder
                     'd46268fc-622d-4ee2-8f7a-00dfb98f90b5', 'numeric', '1', true,
                     '1=12hr 0=24hr',
                 ],
-                'htek_account1_ring_tone' => [
-                    '58cb27b9-558d-42dd-a3c6-1f4c12690ba6', 'numeric', '1', true,
-                    'Select ring tone number for account 1',
-                ],
                 'htek_screentimeout' => [
                     'e79dddf6-86ce-495b-a0f9-b6a8a3cae648', 'numeric', '1', true,
                     'Select timeout for phone screen',

@@ -65,4 +65,4 @@ Open **Domain Settings** for one account or **Default Settings** for all account
 
 For one phone, edit the device and enable the same settings under **Advanced → Device Advanced Settings**.
 
-Save your changes, select **Sync**, and call the phone to check the sound. If line 1 plays a different tone, set `htek_account1_ring_tone` to `0` (Default) so it follows the phone's ringtone. [Contact and alert ringtones take priority](https://www.htek.com/knowledge-base/ringtones/).
+Save your changes, select **Sync**, and call the phone to check the sound. Line 1 follows the phone's ringtone. [Contact and alert ringtones take priority](https://www.htek.com/knowledge-base/ringtones/).

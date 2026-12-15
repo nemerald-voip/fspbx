@@ -1,4 +1,4 @@
-{{-- version: 1.0.6 --}}
+{{-- version: 1.0.7 --}}
 
 @switch($flavor)
 
@@ -13,11 +13,6 @@
     $lines = $accounts->all();
     $ringTone = (string) ($settings['htek_ring_tones'] ?? '');
     $hasRingTone = preg_match('/^[0-8]$/D', $ringTone);
-    $accountRingTone = $settings['htek_account1_ring_tone'] ?? 1;
-    // FS PBX ships Ring 1 for Account 1. Use Default so the phone-wide selection can play.
-    if ($hasRingTone && (string) $accountRingTone === '1') {
-        $accountRingTone = 0;
-    }
     $address = static function ($host, $port) {
         if (!$host || !$port || preg_match('/^(?:\\[[^\\]]+\\]|[^:]+):\\d+$/', $host)) {
             return $host ?? '';
@@ -122,7 +117,7 @@
         <P291 para="Account1.SymmetricRTP">0</P291>
         <P133 para="Account1.JitterBufferType">1</P133>
         <P132 para="Account1.JitterBufferLength">1</P132>
-        <P104 para="Account1.AccountRingTone">{{ $accountRingTone }}</P104>
+        <P104 para="Account1.AccountRingTone">0</P104>
         <P185 para="Account1.RingTimeout">60</P185>
         <P72 para="Account1.Use#AsDialKey">1</P72>
         <P4200 para="Account1.DialPlan">{[x*]+}</P4200>
