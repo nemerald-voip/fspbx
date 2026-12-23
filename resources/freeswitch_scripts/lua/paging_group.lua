@@ -70,8 +70,17 @@ local function page_targets()
 	return targets
 end
 
+-- FreeSWITCH rejects new calls above its sessions-per-second limit, which every call on
+-- the server shares. Use half of it so large groups are paged in full and other calls
+-- still get through.
+local function call_delay()
+	local limit = tonumber((api:executeString("fsctl sps") or ""):match("(%d+)%s*$")) or 30
+	return math.ceil(1000 / math.max(1, math.floor(limit / 2)))
+end
+
 -- Call each phone with auto-answer; the member script plays the intro and the page.
-local function page(targets, variables)
+-- A live page stops calling phones once the caller hangs up.
+local function page(targets, variables, live)
 	local common = "sip_h_Call-Info=<sip:" .. domain_name .. ">;answer-after=0"
 		.. ",sip_h_Alert-Info='Ring Answer'"
 		.. ",media_timeout_audio=0" -- Listen-only members may send no RTP.
@@ -83,10 +92,19 @@ local function page(targets, variables)
 		.. ",paging_intro='" .. clean(intro) .. "'"
 		.. "," .. variables
 
+	local delay = call_delay()
+	local called = 0
 	for _, user in ipairs(targets) do
+		if called > 0 then
+			freeswitch.msleep(delay)
+		end
+		if live and not session:ready() then
+			break
+		end
 		api:executeString("bgapi originate {" .. common .. "}user/" .. user .. "@" .. domain_name .. " &lua(lua/paging_group_member.lua)")
+		called = called + 1
 	end
-	log("NOTICE", "paging " .. #targets .. " phone(s) for group " .. group_uuid .. " in " .. mode .. " mode")
+	log("NOTICE", "called " .. called .. " of " .. #targets .. " phone(s) for group " .. group_uuid .. " in " .. mode .. " mode")
 end
 
 session:answer()
@@ -141,7 +159,7 @@ if #targets == 0 then
 end
 
 local conference = "paging-" .. group_uuid .. "-" .. session:getVariable("uuid") .. "@page"
-page(targets, "paging_action=conference,paging_conference=" .. conference)
+page(targets, "paging_action=conference,paging_conference=" .. conference, true)
 
 -- Let the phones answer, then play the same intro to the caller so they know when to talk.
 session:sleep(1000)
@@ -155,3 +173,8 @@ end
 if session:ready() then
 	session:execute("conference", conference .. "+flags{endconf,mintwo}")
 end
+
+-- The caller may hang up before joining, or while phones are still answering or playing
+-- the intro. Release any phone still on this page.
+freeswitch.msleep(500)
+api:executeString("hupall NORMAL_CLEARING paging_conference " .. conference)
