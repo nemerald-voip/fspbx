@@ -227,6 +227,29 @@
         :loading="loadingOutboundRouteForm" @close="handleOutboundRouteFormClose" @error="handleErrorResponse"
         @success="showNotification" @refresh-data="refreshCurrentPage" />
 
+    <AddEditItemModal :show="showCopyModal" :header="$t('Copy to Another Domain')" @close="showCopyModal = false">
+        <template #modal-body>
+            <p class="mb-4 text-sm text-gray-600">
+                {{ $tChoice('{1} :count outbound route selected|[0,*] :count outbound routes selected', selectedItems.length) }}
+            </p>
+            <p v-if="mayIncludeGlobalRoute" class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                {{ $t('Enabled global routes already apply to the target domain. Copying them can create duplicate matches.') }}
+            </p>
+            <Vueform :endpoint="submitCopyForm" :display-errors="false" @mounted="(form) => form.disableValidation()"
+                @submit="clearServerFormErrors" @response="showServerFormErrors" @success="handleCopySuccess"
+                @error="handleCopyError">
+                <template #empty>
+                    <FormElements>
+                        <SelectElement name="target_domain_uuid" :label="$t('Target domain')" :items="copyDomains"
+                            :native="false" :search="true" input-type="search" autocomplete="off"
+                            :placeholder="$t('Select domain')" :strict="false" :floating="false" />
+                        <ButtonElement name="submit" :button-label="$t('Copy')" :submits="true" align="right" />
+                    </FormElements>
+                </template>
+            </Vueform>
+        </template>
+    </AddEditItemModal>
+
     <Notification :show="notificationShow" :type="notificationType" :messages="notificationMessages"
         @update:show="hideNotification" />
 </template>
@@ -235,11 +258,13 @@
 import { trans } from "@i18n";
 import { computed, onMounted, ref } from "vue";
 import axios from "axios";
+import { clearServerFormErrors, showServerFormErrors } from "../composables/serverFormErrors.js";
 import DataTable from "./components/general/DataTable.vue";
 import TableColumnHeader from "./components/general/TableColumnHeader.vue";
 import TableField from "./components/general/TableField.vue";
 import Paginator from "./components/general/Paginator.vue";
 import ConfirmationModal from "./components/modal/ConfirmationModal.vue";
+import AddEditItemModal from "./components/modal/AddEditItemModal.vue";
 import Loading from "./components/general/Loading.vue";
 import Notification from "./components/notifications/Notification.vue";
 import DialplanForm from "./components/forms/DialplanForm.vue";
@@ -257,6 +282,7 @@ import {
 const props = defineProps({
     routes: Object,
     permissions: Object,
+    copyDomains: Array,
     pagination: Object,
 });
 
@@ -284,6 +310,7 @@ const showForm = ref(false);
 const formMode = ref("create");
 const loadingForm = ref(false);
 const showOutboundRouteForm = ref(false);
+const showCopyModal = ref(false);
 const loadingOutboundRouteForm = ref(false);
 const itemOptions = ref({
     item: {},
@@ -337,6 +364,10 @@ const bulkActions = computed(() => {
         actions.push({ id: "bulk_copy", label: trans("Copy"), icon: "PencilSquareIcon" });
     }
 
+    if (filterData.value.category === "outbound" && permissions.copy_to_domain && props.copyDomains?.length) {
+        actions.push({ id: "copy_to_domain", label: trans("Copy to Another Domain"), icon: "DocumentDuplicateIcon" });
+    }
+
     if (permissions.destroy) {
         actions.push({ id: "bulk_delete", label: trans("Delete"), icon: "TrashIcon" });
     }
@@ -345,6 +376,15 @@ const bulkActions = computed(() => {
 });
 
 const isCategoryView = computed(() => ["inbound", "outbound"].includes(filterData.value.category));
+
+const mayIncludeGlobalRoute = computed(() => {
+    // Select all can include routes from pages that are not loaded.
+    const visible = new Map(data.value.data.map((row) => [row.dialplan_uuid, row]));
+    return selectedItems.value.some((id) => {
+        const route = visible.get(id);
+        return !route || (route.dialplan_enabled_raw === "true" && ["global", "${domain_name}"].includes(route.dialplan_context));
+    });
+});
 
 const createButtonVisible = computed(() => {
     if (filterData.value.category === "inbound") {
@@ -603,6 +643,11 @@ const handleSingleItemDeleteRequest = (uuid) => {
 };
 
 const handleBulkActionRequest = (action) => {
+    if (action === "copy_to_domain") {
+        showCopyModal.value = true;
+        return;
+    }
+
     if (action === "bulk_delete") {
         showConfirmation({
             header: trans("Confirm Deletion"),
@@ -652,6 +697,26 @@ const executeBulkDelete = (items = selectedItems.value) => {
             handleClearSelection();
             handleErrorResponse(error);
         });
+};
+
+const submitCopyForm = (_, form) => form.$vueform.services.axios.post(routes.copy_to_domain, {
+    ...form.requestData,
+    items: selectedItems.value,
+});
+
+const handleCopySuccess = (response) => {
+    showCopyModal.value = false;
+    handleClearSelection();
+    showNotification("success", response.data.messages);
+};
+
+const handleCopyError = (error) => {
+    if (error.response?.data?.errors?.target_domain_uuid) return;
+    if ([403, 404].includes(error.response?.status) && error.response.data?.message) {
+        showNotification("error", { error: [error.response.data.message] });
+        return;
+    }
+    handleErrorResponse(error);
 };
 
 const executeBulkCopy = (items = selectedItems.value) => {

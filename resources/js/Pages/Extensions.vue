@@ -224,11 +224,11 @@
                                         tabindex="0">
                                         <DevicePhoneMobileIcon
                                             class="h-5 w-5 text-gray-400 hover:text-gray-600 active:bg-gray-300"
-                                            :aria-label="$t('Mobile App (Phonebook Only)')" />
+                                            :aria-label="inactiveAppTooltip(row)" />
                                         <div
                                             class="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100 transition-opacity duration-300 absolute z-50 bottom-full left-1/2 -translate-x-1/2 pb-2">
                                             <div class="relative w-64 max-w-xs px-3 py-2 text-xs leading-relaxed text-white bg-gray-900 rounded shadow-lg whitespace-normal cursor-text select-text">
-                                                {{ $t('Mobile App (Phonebook Only)') }}
+                                                {{ inactiveAppTooltip(row) }}
                                                 <div
                                                     class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-900">
                                                 </div>
@@ -631,7 +631,7 @@ const getRingotelStatuses = async () => {
 }
 
 const ringotelStatusFor = (row) => {
-    return ringotelStatuses.value?.[row.extension_uuid] ?? null
+    return row.mobile_app?.provider === 'ringotel' ? ringotelStatuses.value?.[row.extension_uuid] ?? null : null
 }
 
 const ringotelDotClass = (status) => {
@@ -661,7 +661,12 @@ const formatRingotelTimestamp = (timestamp) => {
     }).format(new Date(normalized))
 }
 
+const inactiveAppTooltip = (row) => row.mobile_app.provider === 'ringotel'
+    ? trans('Mobile App (Phonebook Only)')
+    : trans('Mobile App (Inactive)')
+
 const mobileAppTooltip = (row) => {
+    if (row.mobile_app?.provider !== 'ringotel') return trans('Mobile App (Activated)')
     const status = ringotelStatusFor(row)
 
     if (isRingotelLoading.value && !status) {

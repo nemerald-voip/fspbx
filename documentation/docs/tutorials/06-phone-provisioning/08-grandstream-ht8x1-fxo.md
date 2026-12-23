@@ -21,14 +21,17 @@ Connect each provider line to an **FXO** port. The HT841 has four and the HT881 
 ## Incoming telephone-line calls
 
 1. In **Phone Numbers**, add each line's DID to the account that receives its calls. This creates the inbound route. Choose the destination, such as Business Hours, an IVR or a ring group, and configure any recording there.
-2. In **Extensions**, create one extension per FXO port. Select **Use public inbound routes**. For an existing extension, set **Advanced Settings → Context** to `public`. Leave **First Name** and **Last Name** blank to preserve the outside caller's name. Use **Description** for your port label, such as `Front office copper line 1`. The context control requires the extension user-context permission. API v1 also accepts `user_context` on create and update.
-3. In **Devices**, select the Grandstream **HT8x1** template. Assign each port's extension to the device line in the table and select **TCP** on each line. Use the account's SIP server and listening port. Device Line 1 is the separate FXS port. [Grandstream port mapping and provisioning setup](/docs/phone-provisioning/grandstream/#ht841--ht881-gateways).
-4. Under **Devices → edit device → Advanced**, add and enable the following settings. Replace the example DIDs with the numbers on your copper lines, in a format their inbound routes match. Save and provision the gateway.
+2. In **Accounts → Extensions**, create one extension per FXO port. Leave **First Name** and **Last Name** blank to preserve the outside caller's name. Use **Description** for the port label, such as `Front office copper line 1`. Click **Save**.
+3. In the extension editor, set **Advanced Settings → Context** to `public` so calls from the port follow the line's inbound route. Click **Save**. If you cannot see **Context**, ask an administrator with the extension user-context permission to make this change.
+4. In **Devices**, select the Grandstream **HT8x1** template. Assign each port's extension to the device line in the table and select **TCP** on each line. Use the account's SIP server and listening port. Device Line 1 is the separate FXS port. [Grandstream port mapping and provisioning setup](/docs/phone-provisioning/grandstream/#ht841--ht881-gateways).
+5. Under **Devices → edit device → Advanced**, add and enable the following settings. Replace the example DIDs with the numbers on your copper lines, in a format their inbound routes match. Save and provision the gateway.
 
 | Name | Value |
 | --- | --- |
 | `grandstream_ht8x1_fxo_1_destination` | `16105550101` |
 | `grandstream_ht8x1_fxo_2_destination` | `16105550102` |
+
+If you use API v1, you can set `user_context` to `public` when creating or updating the extension.
 
 ### Register the FXO port
 

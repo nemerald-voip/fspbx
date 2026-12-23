@@ -415,7 +415,7 @@ class ClickToDialService
         string $destination,
         array $options
     ): array {
-        $mobileApp = MobileAppUsers::query()
+        $mobileApp = MobileAppUsers::ringotel()
             ->where('extension_uuid', $extension->extension_uuid)
             ->where('domain_uuid', $domain->domain_uuid)
             ->first(['mobile_app_user_uuid', 'org_id', 'conn_id', 'user_id']);

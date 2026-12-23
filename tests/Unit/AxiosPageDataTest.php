@@ -148,6 +148,58 @@ class AxiosPageDataTest extends TestCase
         $this->assertNull(array_column($data['data'], 'locations', 'user_uuid')['local']);
     }
 
+    public function test_user_location_filter_matches_any_selected_account_location_and_scopes_bulk_selection(): void
+    {
+        $this->createUsers();
+        $this->permissions('user_view', 'location_view', 'user_delete');
+        $east = '00000000-0000-4000-8000-000000000001';
+        $west = '00000000-0000-4000-8000-000000000002';
+        $foreign = '00000000-0000-4000-8000-000000000003';
+        DB::table('locations')->insert([
+            ['location_uuid' => $east, 'domain_uuid' => 'account-a', 'name' => 'East'],
+            ['location_uuid' => $west, 'domain_uuid' => 'account-a', 'name' => 'West'],
+            ['location_uuid' => $foreign, 'domain_uuid' => 'account-b', 'name' => 'Other account'],
+        ]);
+        \App\Models\User::findOrFail('local')->locations()->attach([$west, $foreign]);
+        \App\Models\User::findOrFail('ldap')->locations()->attach([$east, $west]);
+        \App\Models\User::findOrFail('foreign')->locations()->attach($east);
+
+        $controller = new UserController();
+        foreach ([
+            [['locations' => [$east]], ['ldap'], []],
+            [['locations' => [$east, $west]], ['ldap', 'local'], ['local']],
+            [['locations' => [$foreign]], [], []],
+            [['locations' => [$east, $west], 'source' => 'local'], ['local'], ['local']],
+            [['locations' => [$east], 'search' => 'local'], [], []],
+            [['locations' => []], ['admin', 'ldap', 'local'], ['local']],
+        ] as [$filters, $expectedUsers, $expectedSelectable]) {
+            $data = $controller->getData($this->request('/api/users/data', ['filter' => $filters]))->getData(true);
+            $this->assertSame($expectedUsers, array_column($data['data'], 'user_uuid'));
+            $this->assertSame(count($expectedSelectable), $data['selectable_total']);
+            $selection = $controller->selectAll(Request::create('/api/users/select-all', 'POST', $filters))->getData(true);
+            $this->assertSame($expectedSelectable, $selection['items']);
+        }
+    }
+
+    public function test_user_location_filter_requires_location_view_for_listing_and_selection(): void
+    {
+        $this->createUsers();
+        $controller = new UserController();
+        $filters = ['locations' => ['00000000-0000-4000-8000-000000000001']];
+
+        foreach ([
+            ['getData', $this->request('/api/users/data', ['filter' => $filters])],
+            ['selectAll', Request::create('/api/users/select-all', 'POST', $filters)],
+        ] as [$method, $request]) {
+            try {
+                $controller->$method($request);
+                $this->fail('Expected filtering by location to require location_view.');
+            } catch (HttpException $e) {
+                $this->assertSame(403, $e->getStatusCode());
+            }
+        }
+    }
+
     public function test_business_hours_json_is_tenant_scoped_sorted_and_paginated(): void
     {
         Schema::create('business_hours', function (Blueprint $table) {

@@ -1101,6 +1101,7 @@ class InstallSchema
             $table->rawColumn('hangup_cause_q850', 'numeric')->nullable();
             $table->text('sip_hangup_disposition')->nullable();
             $table->jsonb('call_flow')->nullable();
+            $table->json('cdr_diagnostics')->nullable();
             $table->text('xml')->nullable();
             $table->jsonb('json')->nullable();
             $this->addAuditColumns($table);

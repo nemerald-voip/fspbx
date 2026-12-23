@@ -3,6 +3,6 @@
   "position": 4,
   "link": {
     "type": "generated-index",
-    "description": "Quickly get start to configure the basics of FS PBX."
+    "description": "Set up your first Tenant, register two phones, and test internal and external calls before going live."
   }
 }

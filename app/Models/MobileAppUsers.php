@@ -14,6 +14,23 @@ class MobileAppUsers extends Model
 
     public $timestamps = true;
 
+    // Legacy assignments always belong to Ringotel, even after a change of default.
+    public function getProviderAttribute(?string $value): string
+    {
+        return $value ?: 'ringotel';
+    }
+
+    public function scopeRingotel($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('provider')
+            ->orWhere('provider', '')->orWhere('provider', 'ringotel'));
+    }
+
+    public function isRingotel(): bool
+    {
+        return $this->provider === 'ringotel';
+    }
+
     protected $primaryKey = 'mobile_app_user_uuid';
     public $incrementing = false;
     protected $keyType = 'string';

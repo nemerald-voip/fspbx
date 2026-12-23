@@ -12,6 +12,7 @@ use App\Models\Extensions;
 use App\Models\DomainGroups;
 use App\Models\LdapDirectory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Spatie\QueryBuilder\QueryBuilder;
 use Illuminate\Support\Facades\Schema;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -22,6 +23,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
 use App\Traits\ChecksLimits;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class UserController extends Controller
 {
@@ -61,6 +63,7 @@ class UserController extends Controller
             ],
             'routes' => [
                 'data_route' => route('users.data'),
+                'locations' => route('locations.index'),
                 'item_options' => route('users.item.options'),
                 'bulk_delete' => route('users.bulk.delete'),
                 'select_all' => route('users.select.all'),
@@ -123,6 +126,7 @@ class UserController extends Controller
             ->allowedFilters([
                 AllowedFilter::callback('search', fn($query, $value) => $this->applySearchFilter($query, $value)),
                 AllowedFilter::exact('user_enabled'),
+                AllowedFilter::callback('locations', fn($query, $value) => $this->applyLocationFilter($query, $value, $currentDomain)),
                 AllowedFilter::callback('source', fn($query, $value) => $this->applySourceFilter($query, $value, $currentDomain, $hasDirectories)),
             ])
             ->allowedSorts(['username', 'add_date'])
@@ -463,6 +467,8 @@ class UserController extends Controller
                 $this->applySourceFilter($query, $source, $currentDomain, $hasDirectories);
             }
 
+            $this->applyLocationFilter($query, $request->input('locations'), $currentDomain);
+
             // The only bulk action on this page is Delete. Directory-managed
             // users are intentionally read-only, so "select all" must return
             // the same deletable set as the visible row checkboxes.
@@ -476,6 +482,8 @@ class UserController extends Controller
                 'messages' => ['success' => [__('All items selected')]],
                 'items' => $query->pluck('user_uuid'),
             ]);
+        } catch (HttpExceptionInterface $e) {
+            throw $e;
         } catch (\Throwable $e) {
             logger('User selectAll error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
 
@@ -488,6 +496,20 @@ class UserController extends Controller
     protected function applySearchFilter($query, $value): void
     {
         $query->searchIdentity($value, true);
+    }
+
+    private function applyLocationFilter($query, $value, string $currentDomain): void
+    {
+        if (blank($value)) {
+            return;
+        }
+
+        abort_unless(userCheckPermission('location_view'), 403);
+
+        $uuids = is_string($value) ? explode(',', $value) : (array) $value;
+        $query->whereHas('locations', fn ($locations) => $locations
+            ->where('locations.domain_uuid', $currentDomain)
+            ->whereIn('locations.location_uuid', array_filter($uuids, fn ($uuid) => Str::isUuid($uuid))));
     }
 
     private function selectableUserCount(Request $request, string $currentDomain, bool $hasDirectories): int
@@ -505,6 +527,8 @@ class UserController extends Controller
         if ($source = $request->input('filter.source')) {
             $this->applySourceFilter($query, $source, $currentDomain, $hasDirectories);
         }
+
+        $this->applyLocationFilter($query, $request->input('filter.locations'), $currentDomain);
 
         if ($hasDirectories) {
             $this->applySourceFilter($query, 'local', $currentDomain, true);

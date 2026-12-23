@@ -136,10 +136,11 @@ class SafeEmailTemplateRendererTest extends TestCase
     {
         $definitions = app(EmailTemplateSourceService::class)->definitions();
 
-        $this->assertCount(115, $definitions);
+        $this->assertCount(120, $definitions);
         foreach (['en-us', 'ru', 'fr', 'es-419', 'pt-br'] as $language) {
-            $this->assertCount(23, array_filter($definitions, fn ($definition) => $definition['template_language'] === $language));
+            $this->assertCount(24, array_filter($definitions, fn ($definition) => $definition['template_language'] === $language));
         }
+        $this->assertArrayHasKey('app.fonimo|en-us', $definitions);
         $this->assertArrayHasKey('ai-agent.send-email|en-us', $definitions);
         $this->assertArrayHasKey('extension.welcome|en-us', $definitions);
         $this->assertArrayHasKey('voicemail.default|en-us', $definitions);

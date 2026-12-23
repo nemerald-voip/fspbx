@@ -2145,6 +2145,18 @@ if (!function_exists('buildDestinationAction')) {
         }
     }
 
+    if (!function_exists('fspbx_provisioning_rows')) {
+        /** These helpers also run in standalone copies of FusionPBX provision.php. */
+        function fspbx_provisioning_rows(string $sql, array $parameters): array
+        {
+            if (class_exists('database', false)) {
+                return (new database)->select($sql, $parameters, 'all') ?: [];
+            }
+
+            return array_map(static fn ($row) => (array) $row, \Illuminate\Support\Facades\DB::select($sql, $parameters));
+        }
+    }
+
     if (!function_exists('fspbx_get_assigned_device_key_template_rows')) {
         function fspbx_get_assigned_device_key_template_rows(
             string $device_uuid,
@@ -2173,10 +2185,7 @@ if (!function_exists('buildDestinationAction')) {
                 'user_id' => $user_id,
             ];
 
-            $database = new database;
-            $rows = $database->select($sql, $parameters, 'all');
-
-            return is_array($rows) ? $rows : [];
+            return fspbx_provisioning_rows($sql, $parameters);
         }
     }
 
@@ -2246,8 +2255,7 @@ if (!function_exists('buildDestinationAction')) {
                 $sql .= "cast(device_key_id as numeric) asc ";
             }
 
-            $database = new database;
-            $keys = $database->select($sql, $parameters, 'all');
+            $keys = fspbx_provisioning_rows($sql, $parameters);
 
             if (!is_array($keys)) {
                 return;
@@ -2333,8 +2341,7 @@ if (!function_exists('buildDestinationAction')) {
                 where domain_uuid = :domain_uuid
                   and extension in (" . implode(',', $placeholders) . ")";
 
-            $database = new database;
-            $rows = $database->select($sql, $params, 'all');
+            $rows = fspbx_provisioning_rows($sql, $params);
 
             $format = fspbx_blf_label_format($format);
             $map = [];
@@ -2381,8 +2388,7 @@ if (!function_exists('buildDestinationAction')) {
             where domain_uuid = :domain_uuid
               and extension in (" . implode(',', $ph) . ")";
 
-            $database = new database;
-            $rows = $database->select($sql, $params, 'all');
+            $rows = fspbx_provisioning_rows($sql, $params);
 
             $format = fspbx_blf_label_format($format);
             $map = [];
@@ -2489,8 +2495,7 @@ if (!function_exists('buildDestinationAction')) {
                 where domain_uuid = :domain_uuid
                   and extension in (" . implode(',', $placeholders) . ")";
 
-            $database = new database;
-            $rows = $database->select($sql, $params, 'all');
+            $rows = fspbx_provisioning_rows($sql, $params);
 
             $extensions = [];
             if (is_array($rows)) {

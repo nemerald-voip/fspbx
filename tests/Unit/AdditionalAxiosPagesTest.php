@@ -62,25 +62,64 @@ class AdditionalAxiosPagesTest extends TestCase
         $this->assertSame([], DB::getQueryLog());
     }
 
-    public function test_ringotel_data_preserves_enabled_accounts_and_activation_sorting(): void
+    public function test_mobile_app_data_reports_each_app_and_filters_accounts(): void
     {
         $this->domains();
+        session(['permissions' => [(object) ['permission_name' => 'domain_all']]]);
+        Schema::create('v_default_settings', function (Blueprint $table) {
+            foreach (['default_setting_uuid', 'default_setting_category', 'default_setting_subcategory', 'default_setting_name', 'default_setting_value'] as $name) $table->string($name)->nullable();
+            $table->boolean('default_setting_enabled');
+        });
         Schema::create('v_domain_settings', function (Blueprint $table) {
-            foreach (['domain_setting_uuid', 'domain_uuid', 'domain_setting_category', 'domain_setting_subcategory', 'domain_setting_value'] as $name) $table->string($name)->nullable();
+            foreach (['domain_setting_uuid', 'domain_uuid', 'domain_setting_category', 'domain_setting_subcategory', 'domain_setting_name', 'domain_setting_value'] as $name) $table->string($name)->nullable();
             $table->boolean('domain_setting_enabled');
         });
+        Schema::create('mobile_app_users', function (Blueprint $table) {
+            foreach (['mobile_app_user_uuid', 'domain_uuid', 'provider'] as $name) $table->string($name)->nullable();
+            $table->integer('status');
+        });
         DB::table('v_domains')->where('domain_uuid', 'account-c')->update(['domain_enabled' => 'false']);
-        DB::table('v_domain_settings')->insert([
-            'domain_setting_uuid' => 'org', 'domain_uuid' => 'account-b', 'domain_setting_category' => 'app shell',
-            'domain_setting_subcategory' => 'org_id', 'domain_setting_value' => 'org-b', 'domain_setting_enabled' => true,
+        $setting = fn (string $domain, string $category, string $key, string $value) => DB::table('v_domain_settings')->insert([
+            'domain_setting_uuid' => $domain.$key, 'domain_uuid' => $domain, 'domain_setting_category' => $category,
+            'domain_setting_subcategory' => $key, 'domain_setting_name' => 'text',
+            'domain_setting_value' => $value, 'domain_setting_enabled' => true,
         ]);
-        $controller = new AppsController();
-        $data = $controller->getData($this->request('/api/apps/data', ['sort' => '-ringotel_status']))->toArray();
+        $setting('account-b', 'app shell', 'ringotel_org_id', 'org-b');
+        $setting('account-a', 'app shell', 'fonimo_org_id', 'customer-a');
+        $setting('account-c', 'app shell', 'fonimo_org_id', 'disabled-account');
+        // A legacy assignment without a provider belongs to Ringotel.
+        DB::table('mobile_app_users')->insert(['mobile_app_user_uuid' => 'user-b', 'domain_uuid' => 'account-b', 'provider' => null, 'status' => 1]);
 
-        $this->assertSame(['account-b', 'account-a'], array_column($data['data'], 'domain_uuid'));
-        $this->assertSame(['true', 'false'], array_column($data['data'], 'ringotel_status'));
-        $selection = $controller->selectAll($this->request('/api/apps/select-all'))->getData(true);
-        $this->assertSame(['account-a', 'account-b'], $selection['items']);
+        $controller = new AppsController();
+        $rows = fn (array $params = []) => collect($controller->getData($this->request('/api/apps/data', $params + ['sort' => '-domain_name']))->toArray()['data'])
+            ->keyBy('domain_uuid')->all();
+        $data = $rows();
+        $this->assertSame(['account-b', 'account-a'], array_keys($data));
+        $this->assertSame(['ringotel', 'ringotel'], array_column($data, 'provider'));
+        $this->assertSame([false, true], array_column($data, 'needs_setup'));
+        $this->assertSame(['set_up' => true, 'users' => 1], $data['account-b']['apps']['ringotel']);
+        $this->assertSame(['set_up' => true, 'users' => 0], $data['account-a']['apps']['fonimo']);
+        $this->assertSame(['account-a'], array_keys($rows(['filter' => ['status' => 'needs_setup']])));
+        $this->assertSame(['account-b'], array_keys($rows(['filter' => ['status' => 'has_users']])));
+
+        // An account override moves the account to Fonimo, which is set up there.
+        $setting('account-a', 'mobile_apps', 'mobile_app_provider', 'Fonimo');
+        $data = $rows();
+        $this->assertSame(['fonimo', 'fonimo'], [$data['account-a']['provider'], $data['account-a']['provider_override']]);
+        $this->assertFalse($data['account-a']['needs_setup']);
+        $this->assertSame([], array_keys($rows(['filter' => ['status' => 'needs_setup']])));
+        // "Uses" means the app is set up in the account, whichever app its new users get.
+        $this->assertSame(['account-a'], array_keys($rows(['filter' => ['app' => 'fonimo']])));
+        $this->assertSame(['account-b'], array_keys($rows(['filter' => ['app' => 'ringotel']])));
+        $this->assertSame(['account-a'], array_keys($rows(['filter' => ['status' => 'override']])));
+
+        $selection = $controller->selectAll($this->request('/api/apps/select-all', ['filter' => ['app' => 'ringotel']]))->getData(true);
+        $this->assertSame(['account-b'], $selection['items']);
+
+        // Users of an app that isn't set up there still count as using it.
+        DB::table('mobile_app_users')->insert(['mobile_app_user_uuid' => 'user-a', 'domain_uuid' => 'account-a', 'provider' => 'ringotel', 'status' => 1]);
+        $this->assertSame(['account-b', 'account-a'], array_keys($rows(['filter' => ['app' => 'ringotel']])));
+        $this->assertSame(['set_up' => false, 'users' => 1], $rows()['account-a']['apps']['ringotel']);
     }
 
     public function test_user_logs_and_selection_share_dates_and_accessible_account_scope(): void
@@ -168,7 +207,7 @@ class AdditionalAxiosPagesTest extends TestCase
 
     public function test_new_data_and_action_routes_use_the_authenticated_api_group(): void
     {
-        foreach (['apps.data', 'apps.select.all', 'apps.item.options', 'apps.organization.update', 'apps.connection.create', 'apps.token.update', 'apps.users.sync', 'sansay.registrations.data', 'sansay.registrations.delete', 'user-logs.data'] as $name) {
+        foreach (['apps.data', 'apps.select.all', 'apps.item.options', 'apps.organization.update', 'apps.connection.create', 'apps.settings.update', 'apps.users.sync', 'sansay.registrations.data', 'sansay.registrations.delete', 'user-logs.data'] as $name) {
             $route = app('router')->getRoutes()->getByName($name);
             $this->assertNotNull($route);
             $this->assertStringStartsWith('api/', $route->uri());

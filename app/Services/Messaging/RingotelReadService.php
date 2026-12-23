@@ -3,6 +3,7 @@
 namespace App\Services\Messaging;
 
 use App\Models\Messages;
+use App\Models\MobileAppUsers;
 use App\Models\RingotelConversation;
 use App\Models\RingotelMessageDelivery;
 use App\Models\User;
@@ -36,7 +37,9 @@ class RingotelReadService
         }
 
         $conversation = RingotelConversation::query()->where('session_id', $sessionId)->first();
-        if (! $conversation) {
+        if (! $conversation || ! MobileAppUsers::ringotel()
+            ->where('domain_uuid', $conversation->domain_uuid)->where('extension_uuid', $conversation->extension_uuid)
+            ->where('org_id', $conversation->org_id)->where('user_id', $conversation->user_id)->exists()) {
             return false;
         }
 

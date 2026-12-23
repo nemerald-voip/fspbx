@@ -133,10 +133,10 @@ class ExtensionPasswordRingotelSyncTest extends TestCase
         $jobs = $this->queuedJobs();
         $this->assertCount(1, $jobs);
         $this->assertInstanceOf(UpdateAppSettings::class, $jobs[0]);
-        $this->assertSame([
-            'user_id' => 'ringotel-user', 'org_id' => 'ringotel-org',
-            'password' => $password, 'no_email' => true,
-        ], $jobs[0]->attributes);
+        $this->assertSame('ringotel', $jobs[0]->provider);
+        $this->assertSame('password', $jobs[0]->action);
+        $this->assertSame($this->domain, $jobs[0]->domain);
+        $this->assertStringNotContainsString($password, serialize($jobs[0]));
         $this->assertSame('default', $jobs[0]->queue);
         $this->assertTrue($jobs[0]->afterCommit);
         $this->assertSame('-1', DB::table('mobile_app_users')->where('user_id', 'ringotel-user')->value('status'));
@@ -198,7 +198,7 @@ class ExtensionPasswordRingotelSyncTest extends TestCase
         $this->mobileApp(['org_id' => '']);
         $response = $this->passwordAction('update');
         $this->assertSame(200, $response->getStatusCode(), $response->getContent());
-        $this->assertEqualsCanonicalizing(['ringotel-user', 'second-user'], array_map(fn ($job) => $job->attributes['user_id'], $this->queuedJobs()));
+        $this->assertEqualsCanonicalizing(['ringotel-user', 'second-user'], array_map(fn ($job) => DB::table('mobile_app_users')->where('mobile_app_user_uuid', $job->assignment)->value('user_id'), $this->queuedJobs()));
     }
 
     public function test_invalid_password_input_does_not_change_or_queue_anything(): void

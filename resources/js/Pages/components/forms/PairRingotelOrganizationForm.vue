@@ -8,7 +8,7 @@
                 <LabelInputRequired :target="'org_id'" :label="$t('Organization')" />
                 <div class="mt-2">
                     <ComboBox :options="orgs" :search="true"
-                    :placeholder="$t('Select an organization')" @update:model-value="handleUpdateOrgValue" :error="errors?.org_id.length > 0"/>
+                    :placeholder="$t('Select an organization')" @update:model-value="handleUpdateOrgValue" :error="errors?.org_id?.length > 0"/>
                 </div>
                 <div v-if="errors?.org_id" class="mt-2 text-sm text-red-600">
                     {{ errors.org_id[0] }}

@@ -382,7 +382,7 @@
     </ul>
 
     <ul class="toc-footer" id="last-updated">
-        <li>Last updated: December 5, 2026</li>
+        <li>Last updated: December 23, 2026</li>
     </ul>
 </div>
 
@@ -2635,7 +2635,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     \"device_keys\": [
         {
             \"key_index\": 16,
-            \"key_area\": \"side\",
+            \"key_area\": \"main\",
             \"key_type\": \"n\",
             \"key_value\": \"g\",
             \"key_label\": \"z\"
@@ -2673,7 +2673,7 @@ let body = {
     "device_keys": [
         {
             "key_index": 16,
-            "key_area": "side",
+            "key_area": "main",
             "key_type": "n",
             "key_value": "g",
             "key_label": "z"
@@ -2954,10 +2954,10 @@ You can check the Dev Tools console for debugging information.</code></pre>
  &nbsp;
                 <input type="text" style="display: none"
                               name="device_keys.0.key_area"                data-endpoint="POSTapi-v1-domains--domain_uuid--devices"
-               value="side"
+               value="main"
                data-component="body">
     <br>
-<p>Example: <code>side</code></p>
+<p>Example: <code>main</code></p>
 Must be one of:
 <ul style="list-style-type: square;"><li><code>main</code></li> <li><code>side</code></li> <li><code>multi_purpose</code></li> <li><code>expansion</code></li></ul>
                     </div>
@@ -6105,8 +6105,8 @@ You can check the Dev Tools console for debugging information.</code></pre>
 <small class="badge badge-darkred">requires authentication</small>
 </p>
 
-<p>Create an extension in the selected account. Provide the extension number,
-the first name to display in the directory, and whether to create a voicemail box.</p>
+<p>Provide the extension number and choose whether to create a voicemail box.
+First and last names are optional.</p>
 <p>Requires access to the account and the <code>extension_add</code> permission.</p>
 
 <span id="example-requests-POSTapi-v1-domains--domain_uuid--extensions">
@@ -6458,7 +6458,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
                value="Front"
                data-component="body">
     <br>
-<p>Required for normal extensions. For a public-context gateway port, omit both names to preserve the caller name from the line. This field is required unless <code>user_context</code> is in <code>public</code>. Must not be greater than 60 characters. Example: <code>Front</code></p>
+<p>Optional first name for directory display. Must not be greater than 60 characters. Example: <code>Front</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>directory_last_name</code></b>&nbsp;&nbsp;
@@ -7420,7 +7420,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
                value="Front"
                data-component="body">
     <br>
-<p>Omit to keep the current first name. A public-context gateway port can clear both names to preserve the caller name from the line. Must not be greater than 60 characters. Example: <code>Front</code></p>
+<p>Omit to keep the current first name. Send <code>null</code> to clear it. Must not be greater than 60 characters. Example: <code>Front</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>directory_last_name</code></b>&nbsp;&nbsp;
@@ -12466,7 +12466,8 @@ You can check the Dev Tools console for debugging information.</code></pre>
     \"routing_options\": [
         {
             \"type\": \"ring_groups\",
-            \"extension\": \"9000\"
+            \"extension\": \"9000\",
+            \"bridge_uuid\": \"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\"
         }
     ]
 }"
@@ -12498,7 +12499,8 @@ let body = {
     "routing_options": [
         {
             "type": "ring_groups",
-            "extension": "9000"
+            "extension": "9000",
+            "bridge_uuid": "9a458dfd-a989-4e77-ab1d-711f5ecd35cb"
         }
     ]
 };
@@ -12860,7 +12862,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
 <i>optional</i> &nbsp;
  &nbsp;
 <br>
-<p>Optional call routing options.</p>
+
             </summary>
                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>type</code></b>&nbsp;&nbsp;
@@ -12874,7 +12876,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     <br>
 <p>Routing type. This field is required when <code>routing_options</code> is present. Example: <code>ring_groups</code></p>
 Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>extension</code></b>&nbsp;&nbsp;
@@ -12886,7 +12888,7 @@ Must be one of:
                value="9000"
                data-component="body">
     <br>
-<p>Digits target for this routing type (extension or external). Example: <code>9000</code></p>
+<p>Target for this routing type. For a custom dialplan, use its exact dialplan number, including any star or pound sign. Example: <code>9000</code></p>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>bridge_uuid</code></b>&nbsp;&nbsp;
@@ -12946,7 +12948,8 @@ Must be one of:
     \"routing_options\": [
         {
             \"type\": \"ring_groups\",
-            \"extension\": \"9000\"
+            \"extension\": \"9000\",
+            \"bridge_uuid\": \"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\"
         }
     ]
 }"
@@ -12978,7 +12981,8 @@ let body = {
     "routing_options": [
         {
             "type": "ring_groups",
-            "extension": "9000"
+            "extension": "9000",
+            "bridge_uuid": "9a458dfd-a989-4e77-ab1d-711f5ecd35cb"
         }
     ]
 };
@@ -13380,7 +13384,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
 <i>optional</i> &nbsp;
  &nbsp;
 <br>
-<p>Optional call routing options.</p>
+
             </summary>
                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>type</code></b>&nbsp;&nbsp;
@@ -13394,7 +13398,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     <br>
 <p>Routing type. This field is required when <code>routing_options</code> is present. Example: <code>ring_groups</code></p>
 Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>extension</code></b>&nbsp;&nbsp;
@@ -13406,7 +13410,7 @@ Must be one of:
                value="9000"
                data-component="body">
     <br>
-<p>Digits target for this routing type (extension or external). Example: <code>9000</code></p>
+<p>Target for this routing type. For a custom dialplan, use its exact dialplan number, including any star or pound sign. Example: <code>9000</code></p>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>bridge_uuid</code></b>&nbsp;&nbsp;
@@ -13949,7 +13953,7 @@ to mono, 16 kHz, 16-bit PCM WAV for FreeSWITCH playback.</p>
     --header "Accept: application/json" \
     --form "recording_name=Main Menu Greeting"\
     --form "recording_description=Primary virtual receptionist greeting"\
-    --form "file=@/tmp/phpl3n6lrbgjvb22hI0GAk" </code></pre></div>
+    --form "file=@/tmp/phpdighpe23qmsu01Q7efL" </code></pre></div>
 
 
 <div class="javascript-example">
@@ -14206,7 +14210,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
                value=""
                data-component="body">
     <br>
-<p>WAV, MP3, or M4A audio file. Maximum size: 50 MB. Example: <code>/tmp/phpl3n6lrbgjvb22hI0GAk</code></p>
+<p>WAV, MP3, or M4A audio file. Maximum size: 50 MB. Example: <code>/tmp/phpdighpe23qmsu01Q7efL</code></p>
         </div>
         </form>
 
@@ -14482,7 +14486,7 @@ At least one update field is required.</p>
     --form "recording_name=Updated Main Menu Greeting"\
     --form "recording_description=Updated automatically"\
     --form "_method=PATCH"\
-    --form "file=@/tmp/php2mh6c9ulo2aqb1g3vH4" </code></pre></div>
+    --form "file=@/tmp/phpjst6qb267ii7cLnqVUo" </code></pre></div>
 
 
 <div class="javascript-example">
@@ -14797,7 +14801,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
                value=""
                data-component="body">
     <br>
-<p>Optional WAV, MP3, or M4A audio file. Maximum size: 50 MB. Example: <code>/tmp/php2mh6c9ulo2aqb1g3vH4</code></p>
+<p>Optional WAV, MP3, or M4A audio file. Maximum size: 50 MB. Example: <code>/tmp/phpjst6qb267ii7cLnqVUo</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>_method</code></b>&nbsp;&nbsp;
@@ -17022,7 +17026,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
             \"destination_number\": \"100\",
             \"destination_delay\": 76,
             \"destination_timeout\": 25,
-            \"destination_prompt\": true,
+            \"destination_prompt\": false,
             \"destination_enabled\": true
         }
     ]
@@ -17065,7 +17069,7 @@ let body = {
             "destination_number": "100",
             "destination_delay": 76,
             "destination_timeout": 25,
-            "destination_prompt": true,
+            "destination_prompt": false,
             "destination_enabled": true
         }
     ]
@@ -17334,7 +17338,7 @@ Must be one of:
     <br>
 <p>Optional no-answer action. Example: <code>voicemails</code></p>
 Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>timeout_target</code></b>&nbsp;&nbsp;
@@ -17382,7 +17386,7 @@ Must be one of:
     <br>
 <p>Forward action. This field is required when <code>ring_group_forward_enabled</code> is <code>true</code>. Example: <code>ring_groups</code></p>
 Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>external</code></li></ul>
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>external</code></li></ul>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>forward_target</code></b>&nbsp;&nbsp;
@@ -17578,7 +17582,7 @@ Must be one of:
             <code>false</code>
         </label>
     <br>
-<p>This field is required when <code>members</code> is present. Example: <code>true</code></p>
+<p>This field is required when <code>members</code> is present. Example: <code>false</code></p>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>destination_enabled</code></b>&nbsp;&nbsp;
@@ -17600,7 +17604,7 @@ Must be one of:
             <code>false</code>
         </label>
     <br>
-<p>This field is required when <code>members</code> is present. Example: <code>true</code></p>
+<p>This field is required when <code>members</code> is present. Example: <code>false</code></p>
                     </div>
                                     </details>
         </div>
@@ -17642,13 +17646,13 @@ Must be one of:
     \"ring_group_strategy\": \"sequence\",
     \"timeout_action\": \"voicemails\",
     \"timeout_target\": \"101\",
-    \"ring_group_cid_name_prefix\": \"Sales\",
-    \"ring_group_cid_number_prefix\": \"9\",
-    \"ring_group_description\": \"Main sales queue (ring group)\",
     \"ring_group_forward_enabled\": false,
     \"forward_action\": \"ring_groups\",
     \"forward_target\": \"456\",
     \"forward_external_target\": \"+12135551212\",
+    \"ring_group_cid_name_prefix\": \"Sales\",
+    \"ring_group_cid_number_prefix\": \"9\",
+    \"ring_group_description\": \"Main sales queue (ring group)\",
     \"ring_group_caller_id_name\": \"ABC Corporation\",
     \"ring_group_caller_id_number\": \"+12135550100\",
     \"ring_group_distinctive_ring\": \"ring4\",
@@ -17660,7 +17664,7 @@ Must be one of:
             \"destination_number\": \"100\",
             \"destination_delay\": 76,
             \"destination_timeout\": 25,
-            \"destination_prompt\": true,
+            \"destination_prompt\": false,
             \"destination_enabled\": true
         }
     ]
@@ -17686,13 +17690,13 @@ let body = {
     "ring_group_strategy": "sequence",
     "timeout_action": "voicemails",
     "timeout_target": "101",
-    "ring_group_cid_name_prefix": "Sales",
-    "ring_group_cid_number_prefix": "9",
-    "ring_group_description": "Main sales queue (ring group)",
     "ring_group_forward_enabled": false,
     "forward_action": "ring_groups",
     "forward_target": "456",
     "forward_external_target": "+12135551212",
+    "ring_group_cid_name_prefix": "Sales",
+    "ring_group_cid_number_prefix": "9",
+    "ring_group_description": "Main sales queue (ring group)",
     "ring_group_caller_id_name": "ABC Corporation",
     "ring_group_caller_id_number": "+12135550100",
     "ring_group_distinctive_ring": "ring4",
@@ -17704,7 +17708,7 @@ let body = {
             "destination_number": "100",
             "destination_delay": 76,
             "destination_timeout": 25,
-            "destination_prompt": true,
+            "destination_prompt": false,
             "destination_enabled": true
         }
     ]
@@ -18001,7 +18005,7 @@ Must be one of:
     <br>
 <p>Optional no-answer action. Example: <code>voicemails</code></p>
 Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>bridges</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>recordings</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>check_voicemail</code></li> <li><code>company_directory</code></li> <li><code>hangup</code></li></ul>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>timeout_target</code></b>&nbsp;&nbsp;
@@ -18014,6 +18018,66 @@ Must be one of:
                data-component="body">
     <br>
 <p>Optional no-answer target (required for many fallback_action values). For voicemails, this is the mailbox. Example: <code>101</code></p>
+        </div>
+                <div style=" padding-left: 28px;  clear: unset;">
+            <b style="line-height: 2;"><code>ring_group_forward_enabled</code></b>&nbsp;&nbsp;
+<small>boolean</small>&nbsp;
+<i>optional</i> &nbsp;
+ &nbsp;
+                <label data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-" style="display: none">
+            <input type="radio" name="ring_group_forward_enabled"
+                   value="true"
+                   data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
+                   data-component="body"             >
+            <code>true</code>
+        </label>
+        <label data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-" style="display: none">
+            <input type="radio" name="ring_group_forward_enabled"
+                   value="false"
+                   data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
+                   data-component="body"             >
+            <code>false</code>
+        </label>
+    <br>
+<p>Whether call forwarding is active for the ring group. Defaults to false if omitted. Example: <code>false</code></p>
+        </div>
+                <div style=" padding-left: 28px;  clear: unset;">
+            <b style="line-height: 2;"><code>forward_action</code></b>&nbsp;&nbsp;
+<small>string</small>&nbsp;
+<i>optional</i> &nbsp;
+ &nbsp;
+                <input type="text" style="display: none"
+                              name="forward_action"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
+               value="ring_groups"
+               data-component="body">
+    <br>
+<p>Forward action. This field is required when <code>ring_group_forward_enabled</code> is <code>true</code>. Example: <code>ring_groups</code></p>
+Must be one of:
+<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>custom_dialplans</code></li> <li><code>contact_centers</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>external</code></li></ul>
+        </div>
+                <div style=" padding-left: 28px;  clear: unset;">
+            <b style="line-height: 2;"><code>forward_target</code></b>&nbsp;&nbsp;
+<small>string</small>&nbsp;
+<i>optional</i> &nbsp;
+ &nbsp;
+                <input type="text" style="display: none"
+                              name="forward_target"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
+               value="456"
+               data-component="body">
+    <br>
+<p>Forward target for non-external forward_action values (e.g., an extension). Example: <code>456</code></p>
+        </div>
+                <div style=" padding-left: 28px;  clear: unset;">
+            <b style="line-height: 2;"><code>forward_external_target</code></b>&nbsp;&nbsp;
+<small>string</small>&nbsp;
+<i>optional</i> &nbsp;
+ &nbsp;
+                <input type="text" style="display: none"
+                              name="forward_external_target"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
+               value="+12135551212"
+               data-component="body">
+    <br>
+<p>Forward target when forward_action=external (digits, may include a single leading +). Example: <code>+12135551212</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>ring_group_cid_name_prefix</code></b>&nbsp;&nbsp;
@@ -18050,66 +18114,6 @@ Must be one of:
                data-component="body">
     <br>
 <p>Optional ring group description/label. Must not be greater than 150 characters. Example: <code>Main sales queue (ring group)</code></p>
-        </div>
-                <div style=" padding-left: 28px;  clear: unset;">
-            <b style="line-height: 2;"><code>ring_group_forward_enabled</code></b>&nbsp;&nbsp;
-<small>boolean</small>&nbsp;
-<i>optional</i> &nbsp;
- &nbsp;
-                <label data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-" style="display: none">
-            <input type="radio" name="ring_group_forward_enabled"
-                   value="true"
-                   data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
-                   data-component="body"             >
-            <code>true</code>
-        </label>
-        <label data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-" style="display: none">
-            <input type="radio" name="ring_group_forward_enabled"
-                   value="false"
-                   data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
-                   data-component="body"             >
-            <code>false</code>
-        </label>
-    <br>
-<p>Whether call forwarding is active for the ring group. Defaults to false if omitted. Example: <code>false</code></p>
-        </div>
-                <div style=" padding-left: 28px;  clear: unset;">
-            <b style="line-height: 2;"><code>forward_action</code></b>&nbsp;&nbsp;
-<small>string</small>&nbsp;
-<i>optional</i> &nbsp;
- &nbsp;
-                <input type="text" style="display: none"
-                              name="forward_action"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
-               value="ring_groups"
-               data-component="body">
-    <br>
-<p>Forward action. This field is required when <code>ring_group_forward_enabled</code> is <code>true</code>. Example: <code>ring_groups</code></p>
-Must be one of:
-<ul style="list-style-type: square;"><li><code>extensions</code></li> <li><code>voicemails</code></li> <li><code>ring_groups</code></li> <li><code>ivrs</code></li> <li><code>business_hours</code></li> <li><code>time_conditions</code></li> <li><code>contact_centers</code></li> <li><code>faxes</code></li> <li><code>call_flows</code></li> <li><code>dynamic_routes</code></li> <li><code>conferences</code></li> <li><code>conference_centers</code></li> <li><code>ai_agents</code></li> <li><code>external</code></li></ul>
-        </div>
-                <div style=" padding-left: 28px;  clear: unset;">
-            <b style="line-height: 2;"><code>forward_target</code></b>&nbsp;&nbsp;
-<small>string</small>&nbsp;
-<i>optional</i> &nbsp;
- &nbsp;
-                <input type="text" style="display: none"
-                              name="forward_target"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
-               value="456"
-               data-component="body">
-    <br>
-<p>Forward target for non-external forward_action values (e.g., an extension). Example: <code>456</code></p>
-        </div>
-                <div style=" padding-left: 28px;  clear: unset;">
-            <b style="line-height: 2;"><code>forward_external_target</code></b>&nbsp;&nbsp;
-<small>string</small>&nbsp;
-<i>optional</i> &nbsp;
- &nbsp;
-                <input type="text" style="display: none"
-                              name="forward_external_target"                data-endpoint="PATCHapi-v1-domains--domain_uuid--ring-groups--ring_group_uuid-"
-               value="+12135551212"
-               data-component="body">
-    <br>
-<p>Forward target when forward_action=external (digits, may include a single leading +). Example: <code>+12135551212</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>ring_group_caller_id_name</code></b>&nbsp;&nbsp;
@@ -18269,7 +18273,7 @@ Must be one of:
             <code>false</code>
         </label>
     <br>
-<p>This field is required when <code>members</code> is present. Example: <code>true</code></p>
+<p>This field is required when <code>members</code> is present. Example: <code>false</code></p>
                     </div>
                                                                 <div style="margin-left: 14px; clear: unset;">
                         <b style="line-height: 2;"><code>destination_enabled</code></b>&nbsp;&nbsp;

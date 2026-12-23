@@ -12,6 +12,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class SettingsManagementService
@@ -156,6 +157,26 @@ class SettingsManagementService
             ])
             ->get()
             ->map(fn (DefaultSettings $row) => $this->serializeDefaultRow($row));
+
+        // The worker reads enabled global defaults once. Compute this before applying UI filters.
+        $cdr = $rows->where('category', 'cdr')->whereIn('subcategory', ['storage', 'format']);
+        $enabled = $cdr->where('enabled', true);
+        $storage = $enabled->where('subcategory', 'storage')->pluck('value')->uniqueStrict();
+        $format = $enabled->where('subcategory', 'format')->pluck('value')->uniqueStrict();
+        $mode = match (true) {
+            $storage->count() > 1 || $format->count() > 1 => 'Conflicting enabled CDR settings. Keep one storage value and one format.',
+            $storage->first() === 'db' && $format->first() === 'xml' => 'Full XML is enabled for future calls across all accounts. It can include sensitive data and increases storage.',
+            default => 'Full documents are off. To retain full XML, enable storage=db and format=xml across all accounts.',
+        };
+        $diagnostics = $cdr->isNotEmpty() && Schema::hasColumn('v_xml_cdr', 'cdr_diagnostics')
+            ? 'Selected diagnostics are configured for new legs.'
+            : 'Selected diagnostics require the database migration.';
+        $rows = $rows->map(static function (array $row) use ($mode, $diagnostics) {
+            if ($row['category'] === 'cdr' && in_array($row['subcategory'], ['storage', 'format'], true)) {
+                $row['description'] = trim('Full JSON is no longer saved. '.$mode.' '.$diagnostics.' Restart the CDR importer after changes. '.$row['description']);
+            }
+            return $row;
+        });
 
         return $this->paginateRows(
             $this->filterRows($rows, $filters),

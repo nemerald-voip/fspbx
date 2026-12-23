@@ -20,6 +20,17 @@
                         :placeholder="$t('Search')" @keydown.enter="handleSearchButtonClick" />
                 </div>
 
+                <div v-if="permissions.location_view && locations.length" class="relative z-[1] mb-2 w-full sm:mr-4 sm:w-72">
+                    <Vueform :key="locationFilterKey" size="sm" :endpoint="false" :display-errors="false"
+                        validate-on="" @mounted="form => form.disableValidation()">
+                        <MultiselectElement name="locations" :items="locations" label-prop="name" value-prop="location_uuid"
+                            track-by="name" :native="false" :search="true" input-type="search" autocomplete="off"
+                            :close-on-select="false" :hide-selected="false" :floating="false"
+                            :attrs="{ 'aria-label': $t('Locations') }" :placeholder="$t('All locations')"
+                            @change="handleLocationChange" />
+                    </Vueform>
+                </div>
+
                 <select
                     v-if="hasDirectories"
                     v-model="filterData.source"
@@ -328,7 +339,10 @@ let isUnmounted = false;
 const filterData = ref({
     search: null,
     source: null,
+    locations: [],
 });
+const locations = ref([]);
+const locationFilterKey = ref(0);
 
 // Nothing about directory provenance is shown unless this account has a
 // directory configured -- accounts that never use Active Directory get the
@@ -411,8 +425,10 @@ const handleCreateButtonClick = () => {
 }
 
 const handleSelectAll = () => {
+    const sequence = requestSequence;
     axios.post(props.routes.select_all, filterData.value)
         .then((response) => {
+            if (isUnmounted || sequence !== requestSequence) return;
             selectedItems.value = response.data.items;
             selectAll.value = true;
             showNotification('success', response.data.messages);
@@ -475,6 +491,12 @@ const handleSearchButtonClick = () => {
     getData(1);
 };
 
+const handleLocationChange = (value) => {
+    filterData.value.locations = value;
+    handleClearSelection();
+    getData(1);
+};
+
 const refreshData = () => {
     getData(currentPage.value);
 };
@@ -482,7 +504,9 @@ const refreshData = () => {
 const handleFiltersReset = () => {
     filterData.value.search = null;
     filterData.value.source = null;
-    // After resetting the filters, call handleSearchButtonClick to perform the search with the updated filters
+    filterData.value.locations = [];
+    locationFilterKey.value++;
+    handleClearSelection();
     handleSearchButtonClick();
 }
 
@@ -605,7 +629,17 @@ const showNotification = (type, messages = null) => {
 }
 
 
-onMounted(() => getData());
+onMounted(async () => {
+    getData();
+    if (props.permissions.location_view) {
+        try {
+            const response = await axios.get(props.routes.locations);
+            locations.value = response.data;
+        } catch (error) {
+            if (!isUnmounted) handleErrorResponse(error);
+        }
+    }
+});
 
 onUnmounted(() => {
     isUnmounted = true;

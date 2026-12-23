@@ -6,6 +6,7 @@ use App\Models\DomainSettings;
 use App\Models\Extensions;
 use App\Models\SmsDestinations;
 use App\Services\Messaging\Data\MessageRouteData;
+use App\Services\RingotelApiService;
 use libphonenumber\PhoneNumberFormat;
 
 class MessageDestinationResolver
@@ -60,13 +61,13 @@ class MessageDestinationResolver
                 'extension_found' => (bool) $extension,
                 'extension_uuid' => $extension?->extension_uuid,
                 'extension' => $extension?->extension,
-                'has_mobile_app' => $extension?->mobile_app !== null,
+                'has_mobile_app' => (bool) $extension?->mobile_app?->isRingotel(),
             ]);
         }
 
         $orgId = DomainSettings::where('domain_uuid', $config->domain_uuid)
             ->where('domain_setting_category', 'app shell')
-            ->where('domain_setting_subcategory', 'org_id')
+            ->where('domain_setting_subcategory', RingotelApiService::ORG_ID_SETTING)
             ->value('domain_setting_value');
 
         messaging_webhook_debug('Org ID lookup complete', [
@@ -78,7 +79,7 @@ class MessageDestinationResolver
             'destination' => $config->destination,
             'extensionUuid' => $extension?->extension_uuid,
             'extension' => $extension?->extension,
-            'hasMobileApp' => $extension?->mobile_app !== null,
+            'hasMobileApp' => (bool) $extension?->mobile_app?->isRingotel(),
             'email' => $config->email ?: null,
             'orgId' => $orgId,
             'inboundDelivery' => app(MessageWebhookSettings::class)->resolve($config),

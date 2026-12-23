@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Extensions;
 use App\Rules\UniqueExtension;
 use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -25,19 +24,8 @@ class UpdateExtensionRequest extends FormRequest
     public function rules()
     {
         return [
-            'directory_first_name'     => ['present', Rule::requiredIf(function () {
-                if ($this->filled('directory_first_name')) {
-                    return false;
-                }
-                if ($this->has('user_context') && userCheckPermission('extension_user_context')) {
-                    return $this->input('user_context') !== 'public';
-                }
-                return ! Extensions::whereKey($this->route('extension'))
-                    ->where('domain_uuid', session('domain_uuid'))
-                    ->where('user_context', 'public')->exists();
-            }), 'nullable', 'string', 'max:60'],
+            'directory_first_name'     => ['nullable', 'string', 'max:60'],
             'directory_last_name'      => ['nullable', 'string', 'max:60'],
-            'effective_caller_id_name' => ['present'],
             'effective_caller_id_number' => ['present'],
             'extension' => [
                 'required',
@@ -255,7 +243,6 @@ class UpdateExtensionRequest extends FormRequest
     public function messages()
     {
         return [
-            'directory_first_name.required' => 'The first name field is required.',
             'forward_all_action.required_if' => 'The action field is required when unconditional forwarding is enabled.',
             'forward_busy_action.required_if' => 'The action field is required when busy forwarding is enabled.',
             'forward_no_answer_action.required_if' => 'The action field is required when no answer forwarding is enabled.',
@@ -275,13 +262,8 @@ public function prepareForValidation()
     if ($this->exists('emergency_location') && is_string($this->input('emergency_location'))) {
         $this->merge(['emergency_location' => trim($this->input('emergency_location'))]);
     }
-    // logger($this->all());
-    $first = $this->input('directory_first_name', '');
-    $last  = $this->input('directory_last_name', '');
-    $fullName = trim($first . ' ' . $last);
 
     $this->merge([
-        'effective_caller_id_name'   => $fullName,
         'effective_caller_id_number' => $this->extension,
         'voicemail_mail_to'          => $this->voicemail_mail_to ? strtolower($this->voicemail_mail_to) : null,
     ]);

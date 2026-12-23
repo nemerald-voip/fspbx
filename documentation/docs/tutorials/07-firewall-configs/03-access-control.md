@@ -24,4 +24,4 @@ Search for the list by name and click **Edit**. Under **IP Rules**, change the a
 
 ## Where to put gateway addresses
 
-If an address belongs to a SIP carrier, open **Accounts → Gateways**, edit that gateway, and use **Provider IPs**. FS PBX adds the carrier’s addresses to the `providers` list. Keep office and other independent addresses in their own Access Control list so you can maintain them separately. [Provider IPs for IP-authenticated trunks](../04-getting-started/09-gateways.md#provider-ips-for-ip-authenticated-trunks)
+If an address belongs to a SIP carrier, open **Accounts → Gateways**, edit that gateway, and use **Provider IPs**. FS PBX adds the carrier’s addresses to the `providers` list. Keep office and other independent addresses in their own Access Control list so you can maintain them separately. [Provider IPs for IP-authenticated trunks](../04-getting-started/11-gateways.md#provider-ips-for-ip-authenticated-trunks)

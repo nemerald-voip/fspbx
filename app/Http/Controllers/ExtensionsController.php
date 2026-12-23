@@ -15,15 +15,13 @@ use App\Models\RingGroups;
 use App\Models\Voicemails;
 use App\Data\MobileAppData;
 use App\Data\VoicemailData;
-use App\Jobs\DeleteAppUser;
+use App\Services\MobileApps\MobileAppService;
 use App\Models\FusionCache;
 use Illuminate\Support\Str;
-use App\Jobs\SuspendAppUser;
 use App\Models\Destinations;
 use Illuminate\Http\Request;
 use App\Models\MobileAppUsers;
 use App\Data\ExtensionListData;
-use App\Jobs\UpdateAppSettings;
 use App\Data\ExtensionDetailData;
 use App\Imports\ExtensionsImport;
 use Illuminate\Support\Facades\DB;
@@ -53,7 +51,6 @@ use App\Http\Requests\UpdateExtensionRequest;
 use Spatie\Activitylog\Facades\CauserResolver;
 use App\Traits\ChecksLimits;
 use App\Exports\ExtensionsExport;
-use App\Models\DomainSettings;
 use App\Models\DefaultSettings;
 use App\Services\RingotelApiService;
 use App\Services\ExtensionPasswordService;
@@ -153,8 +150,8 @@ class ExtensionsController extends Controller
                 $query->where('domain_uuid', $currentDomain)
                     ->select('voicemail_id', 'domain_uuid', 'voicemail_mail_to');
             }])
-            ->with(['mobile_app' => function ($query) {
-                $query->select('mobile_app_user_uuid', 'extension_uuid', 'status');
+            ->with(['mobile_app' => function ($query) use ($currentDomain) {
+                $query->where('domain_uuid', $currentDomain)->select('mobile_app_user_uuid', 'extension_uuid', 'provider', 'status');
             }])
             ->select([
                 'extension_uuid',
@@ -384,11 +381,7 @@ class ExtensionsController extends Controller
         $currentDomain = session('domain_uuid');
 
         try {
-            $orgId = DomainSettings::where('domain_uuid', $currentDomain)
-                ->where('domain_setting_category', 'app shell')
-                ->where('domain_setting_subcategory', 'org_id')
-                ->where('domain_setting_enabled', true)
-                ->value('domain_setting_value');
+            $orgId = $ringotelApiService->getOrgIdByDomainUuid($currentDomain);
 
             if (empty($orgId)) {
                 return response()->json([
@@ -397,7 +390,7 @@ class ExtensionsController extends Controller
                 ]);
             }
 
-            $mobileAppUsers = MobileAppUsers::query()
+            $mobileAppUsers = MobileAppUsers::ringotel()->where('org_id', $orgId)
                 ->where('domain_uuid', $currentDomain)
                 ->where('status', 1)
                 ->whereNotNull('user_id')
@@ -566,10 +559,11 @@ class ExtensionsController extends Controller
                                 }
                             ]);
                     },
-                    'mobile_app' => function ($q) {
-                        $q->select([
+                    'mobile_app' => function ($q) use ($currentDomain) {
+                        $q->where('domain_uuid', $currentDomain)->select([
                             'mobile_app_user_uuid',
                             'extension_uuid',
+                            'provider',
                             'org_id',
                             'conn_id',
                             'user_id',
@@ -874,19 +868,11 @@ class ExtensionsController extends Controller
         if ($permissions['manage_mobile_app'] && $request->boolean('include_mobile_app_bulk')) {
             $routes['bulk_mobile_app_action'] = route('apps.users.bulk-action');
 
-            $mobileAppOrgId = DomainSettings::where('domain_uuid', session('domain_uuid'))
-                ->where('domain_setting_category', 'app shell')
-                ->where('domain_setting_subcategory', 'org_id')
-                ->where('domain_setting_enabled', true)
-                ->value('domain_setting_value');
-
-            if (!empty($mobileAppOrgId)) {
-                try {
-                    $mobileAppConnections = app(\App\Services\RingotelApiService::class)->getConnections($mobileAppOrgId);
-                } catch (\Throwable $e) {
-                    logger('ExtensionsController@getItemOptions mobile app bulk options error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
-                    $mobileAppConnections = [];
-                }
+            try {
+                $bulkAppOptions = app(MobileAppService::class)->options(session('domain_uuid'));
+            } catch (\Throwable $e) {
+                // Existing assignments remain manageable when the new default is unavailable.
+                $bulkAppOptions = ['connections' => [], 'capabilities' => [], 'unavailable' => true];
             }
         }
 
@@ -918,10 +904,7 @@ class ExtensionsController extends Controller
                 ->all(),
             'company_caller_id' => app(\App\Services\CompanyCallerIdService::class)
                 ->options(\App\Models\Domain::whereKey($currentDomain)->firstOrFail()),
-            'mobile_app' => [
-                'org_id' => $mobileAppOrgId ?? null,
-                'connections' => $mobileAppConnections ?? [],
-            ],
+            'mobile_app' => $bulkAppOptions ?? [],
             'forwarding_types' => $forwardingTypes ?? null,
             'follow_me_destination_options' => $followMeDestinationOptions ?? null,
             'voices' => isset($openAiService) && $openAiService ? $openAiService->getVoices() : null,
@@ -950,7 +933,7 @@ class ExtensionsController extends Controller
             abort(403, __('Unauthorized user. Contact your administrator'));
         }
 
-        $appUser = MobileAppUsers::where('user_id', $userId)->where('status', 1)->first();
+        $appUser = MobileAppUsers::ringotel()->where('user_id', $userId)->where('status', 1)->first();
 
         if (!$appUser || !$appUser->domain_uuid) {
             abort(403, __('Unauthorized user. Contact your administrator'));
@@ -1027,7 +1010,7 @@ class ExtensionsController extends Controller
     {
         // Recheck the page's mobile user on every save, including removal/disablement.
         // Never accept a different user or extension from the submitted payload.
-        $appUser = MobileAppUsers::whereKey($request->session()->get('caller_id_mobile_app_user_uuid'))
+        $appUser = MobileAppUsers::ringotel()->whereKey($request->session()->get('caller_id_mobile_app_user_uuid'))
             ->where('status', 1)
             ->first();
 
@@ -1357,10 +1340,11 @@ public function store(StoreExtensionRequest $request)
                     $query->where('domain_uuid', $currentDomain);
                 }])
                 ->with([
-                    'mobile_app' => function ($q) {
-                        $q->select([
+                    'mobile_app' => function ($q) use ($currentDomain) {
+                        $q->where('domain_uuid', $currentDomain)->select([
                             'mobile_app_user_uuid',
                             'extension_uuid',
+                            'provider',
                             'org_id',
                             'conn_id',
                             'user_id',
@@ -1380,6 +1364,12 @@ public function store(StoreExtensionRequest $request)
 
             if (!userCheckPermission('extension_user_context')) {
                 unset($data['user_context']);
+            }
+
+            if (array_key_exists('directory_first_name', $data) || array_key_exists('directory_last_name', $data)) {
+                $first = data_get($data, 'directory_first_name', $extension->directory_first_name);
+                $last = data_get($data, 'directory_last_name', $extension->directory_last_name);
+                $data['effective_caller_id_name'] = trim($first.' '.$last);
             }
 
             // Build Forwarding destinations
@@ -1408,6 +1398,7 @@ public function store(StoreExtensionRequest $request)
                 $data['follow_me_uuid'] = $followMeUuid;
             }
 
+            $oldExtNumber = (string) $extension->extension;
             $extension->update($data);
 
 // Update related voicemail only when user has permission
@@ -1462,33 +1453,14 @@ public function store(StoreExtensionRequest $request)
             // update mobile app
             if ($extension->mobile_app) {
                 // Update only actual DB columns
-                if (isset($data['exclude_from_ringotel_stale_users']) && Schema::hasColumn('mobile_app_users', 'exclude_from_stale_report')) {
+                if ($extension->mobile_app->isRingotel() && isset($data['exclude_from_ringotel_stale_users']) && Schema::hasColumn('mobile_app_users', 'exclude_from_stale_report')) {
                     $extension->mobile_app->exclude_from_stale_report = $data['exclude_from_ringotel_stale_users'];
                     if ($extension->mobile_app->isDirty()) {
                         $extension->mobile_app->save();
                     }
                 }
 
-                // Prepare payload for API/job 
-                $mobileAppPayload = [
-                    'user_id'   => $extension->mobile_app->user_id,
-                    'org_id'    => $extension->mobile_app->org_id,
-                    'conn_id'   => $extension->mobile_app->conn_id,
-                    'status'    => $extension->mobile_app->status,
-                    'no_email'  => $extension->mobile_app->no_email ?? true,
-                    'name'      => $data['effective_caller_id_name'] ?? '',
-                    'email'     => $data['voicemail_mail_to'] ?? "",
-                    'ext'       => $data['extension'],
-                    'password'  => $extension->password,
-                ];
-
-                // Dispatch job
-                UpdateAppSettings::dispatch($mobileAppPayload)->onQueue('default');
-
-                if (!empty($data['suspended']) && $extension->mobile_app->status != -1) {
-                    // logger('suspended');
-                    SuspendAppUser::dispatch($mobileAppPayload)->onQueue('default');
-                }
+                MobileAppService::queue($extension, previousNumber: $oldExtNumber);
             }
 
             DB::commit();
@@ -1633,6 +1605,9 @@ public function store(StoreExtensionRequest $request)
                         ['extension_uuid' => $extension->extension_uuid],
                         ['suspended' => filter_var($data['suspended'], FILTER_VALIDATE_BOOLEAN)]
                     );
+                    if (filter_var($data['suspended'], FILTER_VALIDATE_BOOLEAN)) {
+                        MobileAppService::queue($extension, 'suspend');
+                    }
                 }
 
                 if ($canManageVoicemail) {
@@ -1987,15 +1962,8 @@ public function store(StoreExtensionRequest $request)
                     ->where('domain_uuid', $domain_uuid)
                     ->delete();
 
-                // 5. Mobile app users: dispatch job, then delete
-                if ($extension->mobile_app) {
-                    $mobileAppPayload = [
-                        'mobile_app_user_uuid' => $extension->mobile_app_user_uuid,
-                        'user_id'   => $extension->mobile_app->user_id,
-                        'org_id'    => $extension->mobile_app->org_id,
-                    ];
-                    DeleteAppUser::dispatch($mobileAppPayload)->onQueue('default');
-                }
+                // Keep the mapping until the provider confirms removal.
+                MobileAppService::queue($extension, 'delete');
 
                 // 6. delete advanced settings (advSettings)
                 if ($extension->advSettings) {
@@ -2408,7 +2376,7 @@ public function store(StoreExtensionRequest $request)
         $permissions['extension_device_assign'] = userCheckPermission('extension_device_assign');
         $permissions['extension_device_unassign'] = userCheckPermission('extension_device_unassign');
 
-        $permissions['manage_mobile_app'] = userCheckPermission('extension_mobile_app_settings');
+        $permissions['manage_mobile_app'] = userCheckPermission('extension_mobile_app_settings') && userCheckPermission('extension_edit');
         $permissions['manage_voicemail'] = userCheckPermission('extension_voicemail_settings');
 
         $permissions['create_user'] = userCheckPermission('extension_create_user');

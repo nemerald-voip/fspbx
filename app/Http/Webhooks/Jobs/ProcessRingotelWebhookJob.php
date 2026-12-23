@@ -12,6 +12,7 @@ use App\Models\RingotelMessageDelivery;
 use App\Services\Messaging\MessageParticipantService;
 use App\Services\Messaging\RingotelConversationService;
 use App\Services\Messaging\RingotelReadService;
+use App\Services\RingotelApiService;
 use Illuminate\Support\Facades\Cache;
 use libphonenumber\PhoneNumberUtil;
 use Illuminate\Support\Facades\Redis;
@@ -273,7 +274,7 @@ class ProcessRingotelWebhookJob extends SpatieProcessWebhookJob
 
     private function getMobileAppDomainConfig($orgId)
     {
-        $mobileAppDomainConfig = DomainSettings::where('domain_setting_subcategory', 'org_id')
+        $mobileAppDomainConfig = DomainSettings::where('domain_setting_subcategory', RingotelApiService::ORG_ID_SETTING)
             ->where('domain_setting_category', 'app shell')
             ->where('domain_setting_value', $orgId)
             ->with('domain')
@@ -323,7 +324,10 @@ class ProcessRingotelWebhookJob extends SpatieProcessWebhookJob
             throw new \Exception("Extension " . $this->message['params']['from'] . " not found");
         }
 
-        if ((string) $extension->mobile_app?->user_id !== (string) ($this->message['params']['userid'] ?? '')) {
+        if (! $extension->mobile_app?->isRingotel()
+            || $extension->mobile_app->domain_uuid !== $this->domain_uuid
+            || (string) $extension->mobile_app->org_id !== (string) ($this->message['params']['orgid'] ?? '')
+            || (string) $extension->mobile_app->user_id !== (string) ($this->message['params']['userid'] ?? '')) {
             throw new \RuntimeException('Ringotel sender does not match the assigned user for this extension.');
         }
 

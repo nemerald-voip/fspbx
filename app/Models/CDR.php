@@ -20,6 +20,9 @@ class CDR extends Model
     public $incrementing = false;
     protected $keyType = 'string';
 
+    // Network endpoints and switch identities belong in the local diagnostic view only.
+    protected $hidden = ['cdr_diagnostics'];
+
     /**
      * The attributes that are mass assignable.
      *

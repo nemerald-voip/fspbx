@@ -186,21 +186,9 @@
     >
         <template #modal-body>
             <div v-if="details.item" class="space-y-6">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <Badge :text="transactionTypeLabel(details.item.transaction_type)" v-bind="typeBadge(details.item.transaction_type)" />
-                        <span class="text-sm text-gray-500">{{ formatDate(details.item.transaction_date) }}</span>
-                    </div>
-
-                    <button
-                        v-if="permissions.update && details.item.can_undo"
-                        type="button"
-                        class="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1.5 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
-                        @click="confirmUndo"
-                    >
-                        <ArrowUturnLeftIcon class="h-4 w-4" />
-                        {{ $t('Undo') }}
-                    </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Badge :text="transactionTypeLabel(details.item.transaction_type)" v-bind="typeBadge(details.item.transaction_type)" />
+                    <span class="text-sm text-gray-500">{{ formatDate(details.item.transaction_date) }}</span>
                 </div>
 
                 <dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -284,18 +272,6 @@
         </template>
     </AddEditItemModal>
 
-    <ConfirmationModal
-        :show="undoConfirmation.show"
-        :header="$t('Undo Transaction')"
-        :text="$t('Restore the old values saved with this transaction?')"
-        :confirm-button-label="$t('Undo')"
-        :cancel-button-label="$t('Cancel')"
-        :loading="undoConfirmation.loading"
-        color="indigo"
-        @close="closeUndoConfirmation"
-        @confirm="executeUndo"
-    />
-
     <Notification :show="notificationShow" :type="notificationType" :messages="notificationMessages" @update:show="notificationShow = $event" />
 </template>
 
@@ -312,10 +288,8 @@ import Paginator from "./components/general/Paginator.vue";
 import Loading from "./components/general/Loading.vue";
 import Badge from "./components/general/Badge.vue";
 import AddEditItemModal from "./components/modal/AddEditItemModal.vue";
-import ConfirmationModal from "./components/modal/ConfirmationModal.vue";
 import Notification from "./components/notifications/Notification.vue";
 import {
-    ArrowUturnLeftIcon,
     ChevronDownIcon,
     ChevronUpIcon,
     EyeIcon,
@@ -324,7 +298,6 @@ import {
 
 const props = defineProps({
     routes: Object,
-    permissions: Object,
     users: {
         type: Array,
         default: () => [],
@@ -333,7 +306,6 @@ const props = defineProps({
 });
 
 const routes = props.routes;
-const permissions = props.permissions || {};
 const users = props.users || [];
 
 const loading = ref(false);
@@ -368,11 +340,6 @@ const details = ref({
     show: false,
     loading: false,
     item: null,
-});
-
-const undoConfirmation = ref({
-    show: false,
-    loading: false,
 });
 
 const detailsHeader = computed(() => {
@@ -482,36 +449,6 @@ const closeDetails = () => {
     details.value.show = false;
     details.value.loading = false;
     details.value.item = null;
-};
-
-const confirmUndo = () => {
-    undoConfirmation.value.show = true;
-};
-
-const closeUndoConfirmation = () => {
-    undoConfirmation.value.show = false;
-    undoConfirmation.value.loading = false;
-};
-
-const executeUndo = () => {
-    if (!details.value.item) {
-        closeUndoConfirmation();
-        return;
-    }
-
-    undoConfirmation.value.loading = true;
-
-    axios.post(transactionRoute(routes.undo, details.value.item.database_transaction_uuid))
-        .then((response) => {
-            closeUndoConfirmation();
-            showNotification("success", response.data.messages);
-            fetchData(currentPage.value);
-            openDetails(details.value.item.database_transaction_uuid);
-        })
-        .catch((error) => {
-            closeUndoConfirmation();
-            handleError(error);
-        });
 };
 
 const transactionRoute = (template, uuid) => template.replace("__TRANSACTION__", uuid);

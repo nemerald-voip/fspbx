@@ -48,7 +48,7 @@ class ExtensionsImport implements ToCollection, WithHeadingRow, SkipsEmptyRows, 
                 new UniqueExtension(),
             ],
             '*.first_name' => [
-                'required',
+                'nullable',
                 'string'
             ],
             '*.last_name' => [
@@ -169,7 +169,7 @@ class ExtensionsImport implements ToCollection, WithHeadingRow, SkipsEmptyRows, 
                     'domain_uuid' => $this->domain_uuid,
                     'extension' => $row['extension'],
                     'password' => generate_sip_password(),
-                    'directory_first_name' => $row['first_name'],
+                    'directory_first_name' => $row['first_name'] ?? null,
                     'directory_last_name' => $row['last_name'] ?? null,
                     'effective_caller_id_name' => trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')),
                     'effective_caller_id_number' => $row['extension'] ?? null,

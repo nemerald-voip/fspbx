@@ -10,7 +10,7 @@
     ],
     "info": {
         "name": "FS PBX",
-        "_postman_id": "962de834-7a71-4991-8c35-c045431c6bfb",
+        "_postman_id": "7d81dbba-bb24-4c75-9b62-b21a182204cc",
         "description": "",
         "schema": "https:\/\/schema.getpostman.com\/json\/collection\/v2.1.0\/collection.json"
     },
@@ -780,7 +780,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\"device_address\":\"0004f23a5bc7\",\"serial_number\":\"8603123456789\",\"device_profile_uuid\":\"51759db8-c8bf-4b2f-b48a-6577d7ad6a1a\",\"device_template\":\"Yealink T46U\",\"device_template_uuid\":\"a6cf59ba-4b2b-4bdd-b870-35cc55bca146\",\"device_keys\":[{\"key_index\":16,\"key_area\":\"side\",\"key_type\":\"n\",\"key_value\":\"g\",\"key_label\":\"z\"}],\"phonebook_mode\":\"default\",\"phonebook_uuids\":[\"6ff8f7f6-1eb3-3525-be4a-3932c805afed\"],\"device_description\":\"Reception desk device\",\"device_lines\":[[]]}"
+                            "raw": "{\"device_address\":\"0004f23a5bc7\",\"serial_number\":\"8603123456789\",\"device_profile_uuid\":\"51759db8-c8bf-4b2f-b48a-6577d7ad6a1a\",\"device_template\":\"Yealink T46U\",\"device_template_uuid\":\"a6cf59ba-4b2b-4bdd-b870-35cc55bca146\",\"device_keys\":[{\"key_index\":16,\"key_area\":\"main\",\"key_type\":\"n\",\"key_value\":\"g\",\"key_label\":\"z\"}],\"phonebook_mode\":\"default\",\"phonebook_uuids\":[\"6ff8f7f6-1eb3-3525-be4a-3932c805afed\"],\"device_description\":\"Reception desk device\",\"device_lines\":[[]]}"
                         },
                         "description": "Creates a new device in the specified domain.\n\nNotes:\n- `device_template` is deprecated and retained for backward compatibility.\n- Use `device_template_uuid` as its successor."
                     },
@@ -1751,7 +1751,7 @@
                             "mode": "raw",
                             "raw": "{\"extension\":1001,\"voicemail_enabled\":true,\"directory_first_name\":\"Front\",\"directory_last_name\":\"Desk\",\"voicemail_mail_to\":\"frontdesk@example.com\",\"voicemail_sms_to\":\"+12135551212\",\"description\":\"Main reception phone\",\"suspended\":false,\"do_not_disturb\":false,\"enabled\":true,\"call_timeout\":\"25\",\"directory_visible\":true,\"directory_exten_visible\":true,\"user_record\":\"inbound\",\"call_screen_enabled\":false,\"max_registrations\":\"1\",\"limit_max\":\"5\",\"limit_destination\":\"!USER_BUSY\",\"toll_allow\":\"domestic\",\"call_group\":\"sales\",\"hold_music\":\"local_stream:\\\/\\\/default\",\"cidr\":\"192.168.1.0\\\/24\",\"sip_force_contact\":\"NDLB-connectile-dysfunction\",\"sip_force_expires\":\"300\",\"sip_bypass_media\":\"false\",\"mwi_account\":\"1001@your-domain.com\",\"absolute_codec_string\":\"PCMU,PCMA,OPUS\",\"dial_string\":\"{sip_invite_domain=${domain_name}}${sofia_contact(${dialed_user}@${dialed_domain})}\",\"force_ping\":\"true\",\"auth_acl\":\"localnet\",\"outbound_caller_id_number\":\"+12135551212\",\"emergency_caller_id_number\":\"+12135559876\",\"outbound_caller_id_name\":\"Front Desk\",\"emergency_caller_id_name\":\"Front Desk\",\"voicemail_file\":\"link\",\"voicemail_local_after_email\":true,\"voicemail_transcription_enabled\":true,\"voicemail_description\":\"Front Desk Voicemail\",\"voicemail_password\":1001,\"voicemail_tutorial\":true,\"voicemail_recording_instructions\":true,\"user_context\":\"public\"}"
                         },
-                        "description": "Create an extension in the selected account. Provide the extension number,\nthe first name to display in the directory, and whether to create a voicemail box.\n\nRequires access to the account and the `extension_add` permission."
+                        "description": "Provide the extension number and choose whether to create a voicemail box.\nFirst and last names are optional.\n\nRequires access to the account and the `extension_add` permission."
                     },
                     "response": [
                         {
@@ -3109,7 +3109,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\"destination_number\":\"5023883937\",\"destination_prefix\":\"1\",\"destination_description\":\"Main inbound line\",\"destination_record\":false,\"destination_type_fax\":false,\"destination_distinctive_ring\":\"ring4\",\"destination_cid_name_prefix\":\"Sales\",\"destination_accountcode\":\"23435456\",\"fax_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\",\"destination_enabled\":true,\"routing_options\":[{\"type\":\"ring_groups\",\"extension\":\"9000\"}]}"
+                            "raw": "{\"destination_number\":\"5023883937\",\"destination_prefix\":\"1\",\"destination_description\":\"Main inbound line\",\"destination_record\":false,\"destination_type_fax\":false,\"destination_distinctive_ring\":\"ring4\",\"destination_cid_name_prefix\":\"Sales\",\"destination_accountcode\":\"23435456\",\"fax_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\",\"destination_enabled\":true,\"routing_options\":[{\"type\":\"ring_groups\",\"extension\":\"9000\",\"bridge_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\"}]}"
                         },
                         "description": "Creates a phone number in the specified domain.\n\nAccess rules:\n- Caller must have access to the target domain (domain scope).\n- Caller must have the `destination_add` permission.\n\nExample:\n- `POST \/api\/v1\/domains\/{domain_uuid}\/phone-numbers`"
                     },
@@ -3188,7 +3188,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\"destination_number\":\"5023883937\",\"destination_prefix\":\"1\",\"destination_description\":\"Main inbound line\",\"destination_record\":false,\"destination_type_fax\":false,\"destination_distinctive_ring\":\"ring4\",\"destination_cid_name_prefix\":\"Sales\",\"destination_accountcode\":\"23435456\",\"fax_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\",\"destination_enabled\":true,\"routing_options\":[{\"type\":\"ring_groups\",\"extension\":\"9000\"}]}"
+                            "raw": "{\"destination_number\":\"5023883937\",\"destination_prefix\":\"1\",\"destination_description\":\"Main inbound line\",\"destination_record\":false,\"destination_type_fax\":false,\"destination_distinctive_ring\":\"ring4\",\"destination_cid_name_prefix\":\"Sales\",\"destination_accountcode\":\"23435456\",\"fax_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\",\"destination_enabled\":true,\"routing_options\":[{\"type\":\"ring_groups\",\"extension\":\"9000\",\"bridge_uuid\":\"9a458dfd-a989-4e77-ab1d-711f5ecd35cb\"}]}"
                         },
                         "description": "Updates a phone number within the specified domain.\n\nAccess rules:\n- Caller must be authenticated.\n- Caller must have access to the target domain (domain scope via middleware).\n- Caller must have the `destination_edit` permission.\n\nNotes:\n- This endpoint is PATCH-like: only provided fields are updated."
                     },
@@ -4483,7 +4483,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\"ring_group_name\":\"Sales Ring Group\",\"ring_group_extension\":9000,\"ring_group_description\":\"Main sales queue (ring group)\",\"ring_group_strategy\":\"sequence\",\"ring_group_ringback\":\"${us-ring}\",\"timeout_action\":\"voicemails\",\"timeout_target\":\"101\",\"ring_group_forward_enabled\":false,\"forward_action\":\"ring_groups\",\"forward_target\":\"456\",\"forward_external_target\":\"+12135551212\",\"ring_group_cid_name_prefix\":\"Sales\",\"ring_group_cid_number_prefix\":\"9\",\"ring_group_caller_id_name\":\"ABC Corporation\",\"ring_group_caller_id_number\":\"+12135550100\",\"ring_group_distinctive_ring\":\"ring4\",\"ring_group_call_forward_enabled\":true,\"ring_group_follow_me_enabled\":true,\"members\":[{\"destination_number\":\"100\",\"destination_delay\":76,\"destination_timeout\":25,\"destination_prompt\":true,\"destination_enabled\":true}]}"
+                            "raw": "{\"ring_group_name\":\"Sales Ring Group\",\"ring_group_extension\":9000,\"ring_group_description\":\"Main sales queue (ring group)\",\"ring_group_strategy\":\"sequence\",\"ring_group_ringback\":\"${us-ring}\",\"timeout_action\":\"voicemails\",\"timeout_target\":\"101\",\"ring_group_forward_enabled\":false,\"forward_action\":\"ring_groups\",\"forward_target\":\"456\",\"forward_external_target\":\"+12135551212\",\"ring_group_cid_name_prefix\":\"Sales\",\"ring_group_cid_number_prefix\":\"9\",\"ring_group_caller_id_name\":\"ABC Corporation\",\"ring_group_caller_id_number\":\"+12135550100\",\"ring_group_distinctive_ring\":\"ring4\",\"ring_group_call_forward_enabled\":true,\"ring_group_follow_me_enabled\":true,\"members\":[{\"destination_number\":\"100\",\"destination_delay\":76,\"destination_timeout\":25,\"destination_prompt\":false,\"destination_enabled\":true}]}"
                         },
                         "description": "Creates a new ring group in the specified domain."
                     },
@@ -4556,7 +4556,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\"ring_group_name\":\"Sales Ring Group\",\"ring_group_extension\":9000,\"ring_group_greeting\":\"sales-greeting.wav\",\"ring_group_strategy\":\"sequence\",\"timeout_action\":\"voicemails\",\"timeout_target\":\"101\",\"ring_group_cid_name_prefix\":\"Sales\",\"ring_group_cid_number_prefix\":\"9\",\"ring_group_description\":\"Main sales queue (ring group)\",\"ring_group_forward_enabled\":false,\"forward_action\":\"ring_groups\",\"forward_target\":\"456\",\"forward_external_target\":\"+12135551212\",\"ring_group_caller_id_name\":\"ABC Corporation\",\"ring_group_caller_id_number\":\"+12135550100\",\"ring_group_distinctive_ring\":\"ring4\",\"ring_group_ringback\":\"${us-ring}\",\"ring_group_call_forward_enabled\":true,\"ring_group_follow_me_enabled\":true,\"members\":[{\"destination_number\":\"100\",\"destination_delay\":76,\"destination_timeout\":25,\"destination_prompt\":true,\"destination_enabled\":true}]}"
+                            "raw": "{\"ring_group_name\":\"Sales Ring Group\",\"ring_group_extension\":9000,\"ring_group_greeting\":\"sales-greeting.wav\",\"ring_group_strategy\":\"sequence\",\"timeout_action\":\"voicemails\",\"timeout_target\":\"101\",\"ring_group_forward_enabled\":false,\"forward_action\":\"ring_groups\",\"forward_target\":\"456\",\"forward_external_target\":\"+12135551212\",\"ring_group_cid_name_prefix\":\"Sales\",\"ring_group_cid_number_prefix\":\"9\",\"ring_group_description\":\"Main sales queue (ring group)\",\"ring_group_caller_id_name\":\"ABC Corporation\",\"ring_group_caller_id_number\":\"+12135550100\",\"ring_group_distinctive_ring\":\"ring4\",\"ring_group_ringback\":\"${us-ring}\",\"ring_group_call_forward_enabled\":true,\"ring_group_follow_me_enabled\":true,\"members\":[{\"destination_number\":\"100\",\"destination_delay\":76,\"destination_timeout\":25,\"destination_prompt\":false,\"destination_enabled\":true}]}"
                         },
                         "description": "Updates an existing ring group in the specified domain.\n\nNotes:\n- Fields are optional. If omitted, the current value is unchanged.\n- If `members` is present:\n  - members omitted => no change\n  - members: [] => deletes all members\n  - members: [...] => replaces all members\n- The response payload matches the `show` endpoint shape."
                     },

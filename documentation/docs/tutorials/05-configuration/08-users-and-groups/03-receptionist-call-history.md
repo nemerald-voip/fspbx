@@ -29,7 +29,7 @@ These are the three permissions to add for this example. Recording playback and 
 
 ## Add the receptionist and check their view
 
-1. Click **Members**. Under **Add member**, select the receptionist’s existing FS PBX user and click **Add**. If they only have a phone extension, create their web user first. [Users and extensions](../../04-getting-started/08-users.md)
+1. Click **Members**. Under **Add member**, select the receptionist’s existing FS PBX user and click **Add**. If they only have a phone extension, create their web user first. [Users and extensions](../../04-getting-started/10-users.md)
 2. Have the receptionist sign out and sign back in with their own login. Open **Applications → Call History** and search for a known call to Sales using its date and caller number.
 3. Open the magnifying glass on the matching row. Seeing both the Sales call and its timeline confirms that the receptionist can answer questions about calls beyond their own extension. [Read a call timeline](../../09-troubleshooting/03-call-history.md)
 

@@ -6,44 +6,52 @@ use Inertia\Inertia;
 use App\Support\Localization\ValidationMessages;
 use App\Models\Domain;
 use App\Models\Extensions;
-use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Models\DomainSettings;
 use App\Models\MobileAppUsers;
 use App\Models\DefaultSettings;
-use App\Jobs\SendAppCredentials;
 use App\Services\RingotelApiService;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
-use Spatie\QueryBuilder\QueryBuilder;
-use App\Models\MobileAppPasswordResetLinks;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
-use App\Http\Requests\UpdateRingotelApiTokenRequest;
 use App\Http\Requests\StoreRingotelConnectionRequest;
 use App\Http\Requests\PairRingotelOrganizationRequest;
 use App\Http\Requests\UpdateRingotelConnectionRequest;
 use App\Http\Requests\StoreRingotelOrganizationRequest;
 use App\Http\Requests\UpdateRingotelOrganizationRequest;
-use App\Traits\ChecksLimits;
+use App\Services\MobileApps\MobileAppAccounts;
+use App\Services\MobileApps\MobileAppProviderRegistry;
+use App\Services\MobileApps\MobileAppService;
+use Illuminate\Validation\ValidationException;
 
 class AppsController extends Controller
 {
-        use ChecksLimits;
-    
     protected $ringotelApiService;
 
     public $model;
-    protected $viewName = 'RingotelAppSettings';
+    protected $viewName = 'MobileAppSettings';
     protected $searchable = ['domain_name', 'domain_description'];
     protected $allowedSortFields = [
         'domain_name',
         'domain_description',
-        'ringotel_status',
     ];
 
     public function __construct()
     {
         $this->model = new Domain();
+
+        $this->middleware(function ($request, $next) {
+            $method = $request->route()->getActionMethod();
+            if (in_array($method, ['getMobileAppOptions', 'userAction', 'bulkUserAction', 'setUserState', 'deleteDevice'], true)) {
+                abort_unless(userCheckPermission('extension_mobile_app_settings') && userCheckPermission('extension_edit'), 403);
+            } else {
+                abort_unless(userCheckPermission('domain_setting_edit') || userCheckPermission('default_setting_edit')
+                    || userCheckPermission('extension_mobile_app_settings'), 403);
+                if (! in_array($method, ['index', 'getData', 'selectAll'], true)) {
+                    abort_unless(userCheckPermission('domain_setting_edit') && userCheckPermission('domain_all'), 403);
+                }
+            }
+
+            return $next($request);
+        });
     }
 
     /**
@@ -53,10 +61,16 @@ class AppsController extends Controller
      */
     public function index(Request $request)
     {
+        $providers = app(MobileAppProviderRegistry::class)->labels();
 
         return Inertia::render(
             $this->viewName,
             [
+                'permissions' => [
+                    'global' => userCheckPermission('default_setting_edit'),
+                    'accounts' => userCheckPermission('domain_setting_edit') && userCheckPermission('domain_all'),
+                ],
+                'providers' => collect($providers)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
                 'pagination' => [
                     'per_page' => fspbx_pagination_per_page(),
                     'per_page_options' => fspbx_pagination_options(),
@@ -65,13 +79,21 @@ class AppsController extends Controller
                 'routes' => [
                     'data_route' => route('apps.data'),
                     'select_all' => route('apps.select.all'),
+                    'summary' => route('apps.summary'),
+                    'settings' => collect(['shared', ...array_keys($providers)])
+                        ->mapWithKeys(fn ($scope) => [$scope => route('apps.settings', $scope)]),
+                    'default_provider' => route('apps.default-provider'),
+                    'accounts_provider' => route('apps.accounts.provider'),
+                    // The page replaces the placeholder with an account UUID.
+                    'account' => str_replace('00000000-0000-0000-0000-000000000000', ':domain',
+                        route('apps.accounts.show', '00000000-0000-0000-0000-000000000000')),
+                    'customer_show' => route('apps.fonimo.customer.show'),
+                    'customer' => route('apps.fonimo.customer'),
                     'create_organization' => route('apps.organization.create'),
                     'update_organization' => route('apps.organization.update'),
                     'destroy_organization' => route('apps.organization.destroy'),
                     'pair_organization' => route('apps.organization.pair'),
                     'get_all_orgs' => route('apps.organization.all'),
-                    'get_api_token' => route('apps.token.get'),
-                    'update_api_token' => route('apps.token.update'),
                     'item_options' => route('apps.item.options'),
                 ]
             ]
@@ -84,14 +106,11 @@ class AppsController extends Controller
     public function getData(Request $request)
     {
         $data = $this->builder(
-            ['search' => $request->input('filter.search')],
+            (array) $request->input('filter', []),
             (string) $request->input('sort', 'domain_name')
         )->paginate(fspbx_pagination_per_page($request));
 
-        // Normalize the query-level sort flag into the existing UI payload shape.
-        $data->each(function ($domain) {
-            $domain->ringotel_status = !empty($domain->ringotel_status_sort) ? 'true' : 'false';
-        });
+        app(MobileAppAccounts::class)->decorate($data->getCollection());
 
         return $data;
     }
@@ -102,41 +121,13 @@ class AppsController extends Controller
      */
     public function builder(array $filters = [], string $sort = 'domain_name')
     {
-        $data =  $this->model::query();
-        // Get all domains with 'domain_enabled' set to 'true' and eager load settings
-        $data->where('domain_enabled', 'true')
-            ->with(['settings' => function ($query) {
-                $query->select('domain_uuid', 'domain_setting_uuid', 'domain_setting_category', 'domain_setting_subcategory', 'domain_setting_value')
-                    ->where('domain_setting_category', 'app shell')
-                    ->where('domain_setting_subcategory', 'org_id')
-                    ->where('domain_setting_enabled', true);
-            }]);
+        $accounts = app(MobileAppAccounts::class);
+        $data = $accounts->query()->select('domain_uuid', 'domain_name', 'domain_description');
 
-        $data->select(
-            'domain_uuid',
-            'domain_name',
-            'domain_description',
-        );
-
-        $data->selectRaw("
-            EXISTS (
-                SELECT 1
-                FROM v_domain_settings ds
-                WHERE ds.domain_uuid = v_domains.domain_uuid
-                  AND ds.domain_setting_category = ?
-                  AND ds.domain_setting_subcategory = ?
-                  AND ds.domain_setting_enabled = ?
-            ) AS ringotel_status_sort
-        ", ['app shell', 'org_id', true]);
-
-        if (is_array($filters)) {
-            foreach ($filters as $field => $value) {
-                if ($value === null || $value === '') continue;
-                if (method_exists($this, $method = "filter" . ucfirst($field))) {
-                    $this->$method($data, $value);
-                }
-            }
+        if (filled($filters['search'] ?? null)) {
+            $this->filterSearch($data, (string) $filters['search']);
         }
+        $accounts->filter($data, $filters);
 
         $sortField = ltrim($sort, '-');
         $sortOrder = str_starts_with($sort, '-') ? 'desc' : 'asc';
@@ -144,8 +135,7 @@ class AppsController extends Controller
             $sortField = 'domain_name';
             $sortOrder = 'asc';
         }
-        $sortColumn = $sortField === 'ringotel_status' ? 'ringotel_status_sort' : $sortField;
-        $data->orderBy($sortColumn, $sortOrder);
+        $data->orderBy($sortField, $sortOrder)->orderBy('domain_uuid');
 
         return $data;
     }
@@ -181,7 +171,7 @@ class AppsController extends Controller
     {
         return response()->json([
             'messages' => ['success' => [__('All items selected')]],
-            'items' => $this->builder(['search' => $request->input('filter.search')])->pluck('domain_uuid'),
+            'items' => $this->builder((array) $request->input('filter', []))->pluck('domain_uuid'),
         ]);
     }
 
@@ -191,19 +181,6 @@ class AppsController extends Controller
 
         try {
             $item_uuid = request('item_uuid'); // Retrieve item_uuid from the request
-
-            $navigation = [
-                [
-                    'name' => __('Organization'),
-                    'icon' => 'BuildingOfficeIcon',
-                    'slug' => 'organization',
-                ],
-                [
-                    'name' => __('Connections'),
-                    'icon' => 'SyncAltIcon',
-                    'slug' => 'connections',
-                ],
-            ];
 
             $conn_navigation = [
                 [
@@ -299,39 +276,14 @@ class AppsController extends Controller
                         'domain_name',
                         'domain_description',
                     )
-                    ->with(['settings' => function ($query) {
-                        $query->select('domain_uuid', 'domain_setting_uuid', 'domain_setting_category', 'domain_setting_subcategory', 'domain_setting_value')
-                            ->where('domain_setting_category', 'app shell')
-                            ->where('domain_setting_subcategory', 'org_id')
-                            ->where('domain_setting_enabled', true);
-                    }])->where($this->model->getKeyName(), $item_uuid)->first();
-
-                if ($model) {
-                    // Transform settings into org_id
-                    $model->org_id = $model->settings->first()->domain_setting_value ?? null;
-                    unset($model->settings); // Remove settings relationship if not needed
-                }
-
-                $model->ringotel_status = $model->settings()
-                    ->where('domain_setting_category', 'app shell')
-                    ->where('domain_setting_subcategory', 'org_id')
-                    ->where('domain_setting_enabled', true)
-                    ->exists() ? 'true' : 'false';
-                // logger($model);
+                    ->whereKey($item_uuid)->first();
 
                 // If model doesn't exist throw an error
                 if (!$model) {
                     throw new \Exception(__("Failed to fetch item details. Item not found"));
                 }
 
-                // Add additional navigation item if ringotel status is true
-                if ($model->ringotel_status == 'true') {
-                    $navigation[] = [
-                        'name' => __('Users'),
-                        'icon' => 'UsersIcon',
-                        'slug' => 'users',
-                    ];
-                }
+                $model->org_id = $ringotelApiService->getOrgIdByDomainUuid($model->domain_uuid);
 
                 $routes = array_merge($routes, []);
             }
@@ -352,12 +304,20 @@ class AppsController extends Controller
                 $connections = [];
             } else {
                 $organization = $this->ringotelApiService->getOrganization($model->org_id);
+                if ($organization === null) {
+                    return response()->json([
+                        'errors' => ['organization' => [
+                            __('Ringotel did not return organization :id. Check that this ID still exists and the Ringotel API token has access to it.', [
+                                'id' => $model->org_id,
+                            ]),
+                        ]],
+                    ], 422);
+                }
                 $connections = $this->ringotelApiService->getConnections($model->org_id);
             }
 
             // Construct the itemOptions object
             $itemOptions = [
-                'navigation' => $navigation,
                 'conn_navigation' => $conn_navigation,
                 'model' => $model ?? null,
                 'organization' => $organization ?? null,
@@ -404,7 +364,7 @@ class AppsController extends Controller
         // Merge settings, prioritizing domain-level settings
         $allSettings = $defaultSettings->merge($domainSettings);
 
-        return $allSettings;
+        return $allSettings->except(['ringotel_api_token']);
     }
 
 
@@ -412,6 +372,19 @@ class AppsController extends Controller
     {
         $permissions = [];
         return $permissions;
+    }
+
+    private function saveRingotelOrgId(string $domain, string $orgId): void
+    {
+        DomainSettings::updateOrCreate([
+            'domain_uuid' => $domain,
+            'domain_setting_category' => 'app shell',
+            'domain_setting_subcategory' => RingotelApiService::ORG_ID_SETTING,
+        ], [
+            'domain_setting_name' => 'text',
+            'domain_setting_value' => $orgId,
+            'domain_setting_enabled' => true,
+        ]);
     }
 
     /**
@@ -428,27 +401,7 @@ class AppsController extends Controller
         try {
             // Send API request to create organization
             $organization = $this->ringotelApiService->createOrganization($inputs);
-
-            // Check for existing records
-            $existingSetting = DomainSettings::where('domain_uuid', $inputs['domain_uuid'])
-                ->where('domain_setting_category', 'app shell')
-                ->where('domain_setting_subcategory', 'org_id')
-                ->first();
-
-            if ($existingSetting) {
-                // Delete the existing record 
-                $existingSetting->delete();
-            }
-
-            // Save the new record
-            $domainSetting = DomainSettings::create([
-                'domain_uuid' => $inputs['domain_uuid'],
-                'domain_setting_category' => 'app shell',
-                'domain_setting_subcategory' => 'org_id',
-                'domain_setting_name' => 'text',
-                'domain_setting_value' => $organization['id'],
-                'domain_setting_enabled' => true,
-            ]);
+            $this->saveRingotelOrgId($inputs['domain_uuid'], $organization['id']);
 
             // Check for existing records
             $existingSetting = DomainSettings::where('domain_uuid', $inputs['domain_uuid'])
@@ -542,12 +495,6 @@ class AppsController extends Controller
             $domain_uuid = request('domain_uuid');
             $org_id = $this->ringotelApiService->getOrgIdByDomainUuid($domain_uuid);
 
-            // Remove local references from the database
-            DomainSettings::where('domain_uuid', $domain_uuid)
-                ->where('domain_setting_category', 'app shell')
-                ->where('domain_setting_subcategory', 'org_id')
-                ->delete();
-
             if (!$org_id) {
                 return response()->json([
                     'success' => false,
@@ -570,7 +517,11 @@ class AppsController extends Controller
             $deleteResponse = $this->ringotelApiService->deleteOrganization($org_id);
 
             if ($deleteResponse) {
-                MobileAppUsers::where('domain_uuid', $domain_uuid)
+                DomainSettings::where('domain_uuid', $domain_uuid)
+                    ->where('domain_setting_category', 'app shell')
+                    ->where('domain_setting_subcategory', RingotelApiService::ORG_ID_SETTING)
+                    ->where('domain_setting_value', $org_id)->delete();
+                MobileAppUsers::ringotel()->where('domain_uuid', $domain_uuid)
                     ->where('org_id', $org_id)
                     ->delete();
 
@@ -756,24 +707,7 @@ class AppsController extends Controller
         $domainUuid = $request->input('domain_uuid');
 
         try {
-            // Store or update the domain setting record
-            $domainSettings = DomainSettings::updateOrCreate(
-                [
-                    'domain_uuid' => $domainUuid,
-                    'domain_setting_category' => 'app shell',
-                    'domain_setting_subcategory' => 'org_id',
-                ],
-                [
-                    'domain_setting_name' => 'text',
-                    'domain_setting_value' => $orgId,
-                    'domain_setting_enabled' => true,
-                ]
-            );
-
-            // Check if the record was saved successfully
-            if (!$domainSettings) {
-                throw new \Exception(__('Unable to connect this organization'));
-            }
+            $this->saveRingotelOrgId($domainUuid, $orgId);
 
             return response()->json([
                 'messages' => ['success' => [__('Connection updated successfully')]]
@@ -795,826 +729,144 @@ class AppsController extends Controller
      *
      * @return \Illuminate\Http\JsonResponse
      */
-    public function syncUsers(RingotelApiService $ringotelApiService)
+    public function syncUsers(Request $request, RingotelApiService $api)
     {
-        // logger(request()->all());
-        $this->ringotelApiService = $ringotelApiService;
+        $domain = $request->validate(['domain_uuid' => ['required', 'uuid']])['domain_uuid'];
+        $org = $api->getOrgIdByDomainUuid($domain);
+        abort_unless($org && (string) $org === (string) $request->input('org_id'), 422);
 
-        try {
-            // Get all connections
-            $connections = $this->ringotelApiService->getConnections(request('org_id'));
-            $org_id = request('org_id');
-            $domain_uuid = request('domain_uuid');
-
-            // Retrieve all extensions in a single query
-            $extensions = Extensions::where('domain_uuid', $domain_uuid)->get();
-            $extensionMap = $extensions->keyBy('extension'); // Map extensions by 'extension' for quick lookups
-
-            $mobileAppUsersData = []; // Array to hold bulk insert data
-
-            foreach ($connections as $connection) {
-                // Get all users for this connection
-                $users = $this->ringotelApiService->getUsers($org_id, $connection->id);
-
-                foreach ($users as $user) {
-                    // Check if the extension exists in the map
-                    $extension = $extensionMap->get($user->extension);
-
-                    if ($extension) {
-                        // Prepare data for bulk insert
-                        $mobileAppUsersData[] = [
-                            'extension_uuid' => $extension->extension_uuid,
-                            'domain_uuid' => $extension->domain_uuid,
-                            'org_id' => $org_id,
-                            'conn_id' => $connection->id,
-                            'user_id' => $user->id,
-                            'status' => $user->status,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ];
+        return Cache::lock("mobile-app:domain:$domain", 120)->block(5, function () use ($domain, $org, $api) {
+            $extensions = Extensions::where('domain_uuid', $domain)->pluck('extension_uuid', 'extension');
+            $assigned = MobileAppUsers::where('domain_uuid', $domain)->pluck('extension_uuid')->flip();
+            $added = $skipped = 0;
+            foreach ($api->getConnections($org) as $connection) {
+                foreach ($api->getUsers($org, $connection->id) as $remote) {
+                    $id = $extensions->get($remote->extension);
+                    if (! $id || $assigned->has($id)) {
+                        $skipped++;
+                        continue;
                     }
+                    $row = new MobileAppUsers();
+                    $row->forceFill([
+                        'domain_uuid' => $domain, 'extension_uuid' => $id, 'provider' => 'ringotel',
+                        'org_id' => $org, 'conn_id' => $connection->id,
+                        'user_id' => $remote->id, 'status' => $remote->status,
+                    ])->save();
+                    $assigned->put($id, true);
+                    $added++;
                 }
             }
 
-            // Perform bulk insert for MobileAppUsers
-            if (!empty($mobileAppUsersData)) {
-                MobileAppUsers::insert($mobileAppUsersData);
-            }
-
-            return response()->json([
-                'messages' => ['success' => [__('Users synced successfully')]]
-            ], 200);
-        } catch (\Exception $e) {
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            return response()->json([
-                'status' => 500,
-                'error' => [
-                    'message' => __('An unexpected error occurred. Please try again later.'),
-                ],
-            ]);
-        }
+            return response()->json(['messages' => ['success' => [
+                __('Imported :added users. Skipped :skipped.', compact('added', 'skipped')),
+            ]]]);
+        });
     }
 
-    /**
-     * Return Ringotel app user settings
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function getMobileAppOptions(RingotelApiService $ringotelApiService)
+    public function getMobileAppOptions(Request $request, MobileAppService $apps)
     {
-        $this->ringotelApiService = $ringotelApiService;
-
-        try {
-
-            $mobile_app = QueryBuilder::for(MobileAppUsers::query())
-                ->select('mobile_app_user_uuid', 'extension_uuid', 'org_id', 'conn_id', 'user_id', 'status')
-                ->where('extension_uuid', request('extension_uuid'))
-                ->where('domain_uuid', session('domain_uuid'))
-                ->first();
-
-
-            $org_id = DomainSettings::where('domain_uuid', session('domain_uuid'))
-                ->where('domain_setting_category', 'app shell')
-                ->where('domain_setting_subcategory', 'org_id')
-                ->where('domain_setting_enabled', true)
-                ->value('domain_setting_value');
-
-            if (empty($org_id)) {
-                throw new \Exception(__("Contact your administrator to enable mobile apps."));
+        $id = $request->validate(['extension_uuid' => ['required', 'uuid']])['extension_uuid'];
+        $domain = session('domain_uuid');
+        Extensions::where('domain_uuid', $domain)->whereKey($id)->firstOrFail();
+        $user = $apps->assignment($domain, $id);
+        $options = $apps->options($domain, $user);
+        $presence = null;
+        if ($user?->isRingotel() && (int) $user->status === 1) {
+            try {
+                $presence = $this->getMobileAppRingotelUser(app(RingotelApiService::class), $user);
+            } catch (\Throwable $e) {
+                logger()->warning('Ringotel presence unavailable.', ['extension_uuid' => $id]);
             }
-
-            $connections = $this->ringotelApiService->getConnections($org_id);
-            $ringotelUser = null;
-
-            if ($mobile_app && (string) $mobile_app->status === '1' && !empty($mobile_app->user_id)) {
-                try {
-                    $ringotelUser = $this->getMobileAppRingotelUser(
-                        $ringotelApiService,
-                        $mobile_app,
-                        $org_id,
-                        request('extension_uuid')
-                    );
-                } catch (\Throwable $e) {
-                    logger('AppsController@getMobileAppOptions Ringotel user error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
-                }
-            }
-
-            return response()->json([
-                'mobile_app' => $mobile_app,
-                'org_id' => $org_id,
-                'connections' => $connections,
-                'ringotel_user' => $ringotelUser,
-                'routes' => [
-                    'set_user_state' => route('apps.user.state'),
-                    'delete_device' => route('apps.user.device.delete'),
-                ],
-            ]);
-        } catch (\Throwable $e) {
-            logger('ExtensionsController@getMobileAppOptions error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
-            return response()->json([
-                'success'  => false,
-                'errors' => ['error' => [$e->getMessage()]],
-                'data'     => [],
-            ], 404);
         }
+
+        return response()->json($options + [
+            'mobile_app' => $user?->only(['mobile_app_user_uuid', 'extension_uuid', 'provider', 'status', 'org_id', 'conn_id', 'user_id']),
+            'ringotel_user' => $presence,
+            'routes' => [
+                'set_user_state' => route('apps.user.state'),
+                'delete_device' => route('apps.user.device.delete'),
+            ],
+        ]);
     }
 
-
-    /**
-     * Submit new user request to Ringotel API
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function createUser(RingotelApiService $ringotelApiService)
+    public function userAction(Request $request, MobileAppService $apps)
     {
-        $this->ringotelApiService = $ringotelApiService;
-
-        try {
-            $currentDomain = session('domain_uuid');
-
-            if (request('status') == 1) {
-                if ($resp = $this->enforceLimit('mobile_app_users', MobileAppUsers::class, 'domain_uuid')) {
-                    return $resp;
-                }
-            }
-
-            $extension = QueryBuilder::for(Extensions::class)
-                ->select([
-                    'extension_uuid',
-                    'domain_uuid',
-                    'extension',
-                    'password',
-                    'effective_caller_id_name',
-                    'effective_caller_id_number',
-
-                ])
-                ->with([
-                    'voicemail' => function ($query) use ($currentDomain) {
-                        $query->where('domain_uuid', $currentDomain)
-                            ->select(
-                                'voicemail_uuid',
-                                'domain_uuid',
-                                'voicemail_id',
-                                'voicemail_mail_to',
-                            );
-                    },
-
-                ])
-                ->where('domain_uuid', $currentDomain)
-                ->whereKey(request('extension_uuid'))
-                ->firstOrFail();
-
-
-
-            $hidePassword = (get_domain_setting('dont_send_user_credentials') ?? 'false') !== 'false';
-
-            $params = [
-                'org_id' => request('org_id'),
-                'conn_id' => request('connection'),
-                'name' => $extension->effective_caller_id_name,
-                'email' => $extension->email ? $extension->email : "",
-                'ext' => $extension->extension,
-                'username' => $extension->extension,
-                // 'domain' => $request->app_domain,
-                'authname' => $extension->extension,
-                'password' => $extension->password,
-                'status' => request('status'),
-                'noemail' => true,
-            ];
-
-            // Send request to create user
-            $user = $this->ringotelApiService->createUser($params);
-
-            DB::transaction(function () use ($extension, $params, $user) {
-                MobileAppUsers::where('domain_uuid', $extension->domain_uuid)
-                    ->where('extension_uuid', $extension->extension_uuid)->delete();
-
-                $appUser = new MobileAppUsers();
-                $appUser->extension_uuid = $extension->extension_uuid;
-                $appUser->domain_uuid = $extension->domain_uuid;
-                $appUser->org_id = $params['org_id'];
-                $appUser->conn_id = $params['conn_id'];
-                $appUser->user_id = $user['id'];
-                $appUser->status = $user['status'];
-                $appUser->save();
-            });
-            $this->clearRingotelExtensionStatusCache(request('org_id'));
-
-            $qrcode = null;
-            if ((int) $user['status'] === 1) {
-                if ($hidePassword) {
-                    $passwordToken = Str::random(40);
-                    MobileAppPasswordResetLinks::where('extension_uuid', $extension->extension_uuid)->delete();
-                    $appCredentials = new MobileAppPasswordResetLinks();
-                    $appCredentials->token = $passwordToken;
-                    $appCredentials->extension_uuid = $extension->extension_uuid;
-                    $appCredentials->domain = $user['domain'];
-                    $appCredentials->save();
-                    $user['password_url'] = route('appsGetPasswordByToken', $passwordToken);
-                } else {
-                    $qrcode = base64_encode(QrCode::format('png')->generate(json_encode([
-                        'domain' => $user['domain'],
-                        'username' => $user['username'],
-                        'password' => $user['password'],
-                    ])));
-                }
-
-                if ($extension->email) {
-                    $user['email'] = $extension->email;
-                    $this->dispatchAppCredentials($user, $extension->domain_uuid);
-                }
-            }
-
-            if ($hidePassword) {
-                $user['password'] = null;
-                if (!userCheckPermission('mobile_apps_password_url_show')) {
-                    $user['password_url'] = null;
-                }
-            }
-
-            return response()->json([
-                'user' => $user,
-                'qrcode' => $qrcode,
-                'messages' => ['success' => [__('Mobile app has been enabled')]]
-            ]);
-        } catch (\Throwable $e) {
-            logger('AppsController@createUser error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
-            return response()->json([
-                'success'  => false,
-                'errors' => ['error' => [$e->getMessage()]],
-                'data'     => [],
-            ], 404);
+        $domain = session('domain_uuid');
+        $action = match ($request->route()->getName()) {
+            'apps.user.create' => $request->integer('status') === -1 ? 'add_contact' : 'create',
+            'apps.user.delete' => 'remove',
+            'apps.user.activate' => 'activate',
+            'apps.user.deactivate' => 'deactivate',
+            'apps.user.reset' => 'reset_credentials',
+        };
+        $creating = in_array($action, ['create', 'add_contact'], true);
+        $request->validate([
+            'extension_uuid' => [$creating ? 'required' : 'nullable', 'uuid'],
+            'mobile_app_user_uuid' => [$creating ? 'nullable' : 'required', 'uuid'],
+            'connection' => ['nullable', 'string'],
+            'provider' => ['nullable', 'string'],
+            'status' => [$creating ? 'required' : 'nullable', 'in:1,-1'],
+        ]);
+        $id = $creating ? $request->extension_uuid : MobileAppUsers::where('domain_uuid', $domain)
+            ->whereKey($request->mobile_app_user_uuid)->firstOrFail()->extension_uuid;
+        $result = $apps->perform($domain, $id, $action, $request->connection, $request->mobile_app_user_uuid, $request->provider);
+        if ($result === null) {
+            throw ValidationException::withMessages(['mobile_app' => __('This action is unavailable. Refresh the mobile app settings.')]);
         }
+
+        return response()->json($result + ['messages' => ['success' => [match ($action) {
+            'remove' => __('Mobile app removed.'),
+            'deactivate' => __('Mobile app deactivated.'),
+            'add_contact' => __('Contact added.'),
+            'reset_credentials' => __('Mobile app credentials reset.'),
+            default => __('Mobile app enabled.'),
+        }]]])->header('Cache-Control', 'no-store, private');
     }
 
-    /**
-     * Submit delete user request to Ringotel API
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function deleteUser(RingotelApiService $ringotelApiService)
+    public function bulkUserAction(Request $request, MobileAppService $apps)
     {
-        $this->ringotelApiService = $ringotelApiService;
-        try {
-
-            MobileAppUsers::find(request('mobile_app_user_uuid'))->delete();
-
-            $params['org_id'] = request('org_id');
-            $params['user_id'] = request('user_id');
-
-            // Send request to delеte user
-            $response = $this->ringotelApiService->deleteUser($params);
-            $this->clearRingotelExtensionStatusCache(request('org_id'));
-
-            return response()->json([
-                'messages' => ['success' => [__('Mobile app has been removed')]]
-            ], 200);
-        } catch (\Exception $e) {
-            logger('ExtensionsController@deleteUser error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            return response()->json([
-                'status' => 500,
-                'error' => [
-                    'message' => __('An unexpected error occurred. Please try again later.'),
-                ],
-            ]);
-        }
-    }
-
-
-    /**
-     * Submit password reset request to Ringotel API
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function resetPassword(RingotelApiService $ringotelApiService)
-    {
-        $this->ringotelApiService = $ringotelApiService;
-        try {
-            $currentDomain = session('domain_uuid');
-
-            $extension = QueryBuilder::for(Extensions::class)
-                ->select([
-                    'extension_uuid',
-                    'domain_uuid',
-                    'extension',
-                ])
-                ->with([
-                    'voicemail' => function ($query) use ($currentDomain) {
-                        $query->where('domain_uuid', $currentDomain)
-                            ->select(
-                                'voicemail_uuid',
-                                'domain_uuid',
-                                'voicemail_id',
-                                'voicemail_mail_to',
-                            );
-                    },
-                ])
-                ->where('domain_uuid', $currentDomain)
-                ->whereKey(request('extension_uuid'))
-                ->firstOrFail();
-
-            $params = [
-                'org_id' => request('org_id'),
-                'user_id' => request('user_id'),
-                'noemail' => true,
-            ];
-
-            // We don't show the password and QR code for the organisations that has dont_send_user_credentials=true
-            $hidePassInEmail = get_domain_setting('dont_send_user_credentials');
-            if ($hidePassInEmail === null) {
-                $hidePassInEmail = 'false';
-            }
-
-            // Send request to reset password
-            $user = $this->ringotelApiService->resetPassword($params);
-            $this->clearRingotelExtensionStatusCache(request('org_id'));
-
-            // If success and user is activated send user email with credentials
-            if ($user) {
-                $email = $extension->email;
-                if ($email) {
-                    $user['email'] = $email;
-                }
-
-                if ($hidePassInEmail == 'true') {
-                    // Include get-password link
-                    $passwordToken = Str::random(40);
-                    MobileAppPasswordResetLinks::where('extension_uuid', $extension->extension_uuid)->delete();
-                    $appCredentials = new MobileAppPasswordResetLinks();
-                    $appCredentials->token = $passwordToken;
-                    $appCredentials->extension_uuid = $extension->extension_uuid;
-                    $appCredentials->domain = $user['domain'];
-                    $appCredentials->save();
-
-                    $passwordUrlShow = userCheckPermission('mobile_apps_password_url_show') ?? 'false';
-                    $includePasswordUrl = $passwordUrlShow == 'true' ? route('appsGetPasswordByToken', $passwordToken) : null;
-                    $user['password_url'] = $includePasswordUrl;
-                }
-                if ($email) {
-                    $this->dispatchAppCredentials($user, $extension->domain_uuid);
-                }
-            }
-
-            $qrcode = "";
-            if ($hidePassInEmail == 'false') {
-                // Generate QR code
-                $qrcode = QrCode::format('png')->generate('{"domain":"' . $user['domain'] .
-                    '","username":"' . $user['username'] . '","password":"' .  $user['password'] . '"}');
-            } else {
-                $user['password'] = null;
-            }
-
-            return response()->json([
-                'user' => $user,
-                'qrcode' => ($qrcode != "") ? base64_encode($qrcode) : null,
-                'messages' => ['success' => [__('Mobile app credentials have been reset')]]
-            ]);
-        } catch (\Throwable $e) {
-            logger('ExtensionsController@resetPassword error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
-            return response()->json([
-                'success'  => false,
-                'errors' => ['error' => [$e->getMessage()]],
-            ], 404);
-        }
-    }
-
-    /**
-     * Submit bulk mobile app user actions for selected extensions.
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function bulkUserAction(Request $request, RingotelApiService $ringotelApiService)
-    {
-        if (!userCheckPermission('extension_edit') || !userCheckPermission('extension_mobile_app_settings')) {
-            return response()->json([
-                'success' => false,
-                'errors' => ['permission' => [__('Access denied.')]],
-            ], 403);
-        }
-
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*' => ['uuid'],
             'action' => ['required', 'in:enable,add_contact,deactivate,remove,reset_credentials'],
             'connection' => ['nullable', 'string'],
-        ], ValidationMessages::common(), [
-            'items' => __('Extensions'),
-            'items.*' => __('Extension'),
-            'action' => __('Action'),
-            'connection' => __('Connection'),
-        ]);
+            'provider' => ['nullable', 'string'],
+        ], ValidationMessages::common());
 
-        if (in_array($data['action'], ['enable', 'add_contact'], true) && empty($data['connection'])) {
-            return response()->json([
-                'success' => false,
-                'errors' => ['connection' => [__('A mobile app connection is required.')]],
-            ], 422);
-        }
-
-        $orgId = DomainSettings::where('domain_uuid', session('domain_uuid'))
-            ->where('domain_setting_category', 'app shell')
-            ->where('domain_setting_subcategory', 'org_id')
-            ->where('domain_setting_enabled', true)
-            ->value('domain_setting_value');
-
-        if (empty($orgId)) {
-            return response()->json([
-                'success' => false,
-                'errors' => ['mobile_app' => [__('Contact your administrator to enable mobile apps.')]],
-            ], 422);
-        }
-
-        $hidePassInEmail = get_domain_setting('dont_send_user_credentials');
-        if ($hidePassInEmail === null) {
-            $hidePassInEmail = 'false';
-        }
-
-        $ids = array_values(array_unique($data['items']));
-
-        $extensions = Extensions::query()
-            ->with([
-                'mobile_app',
-                'voicemail' => function ($query) {
-                    $query->where('domain_uuid', session('domain_uuid'))
-                        ->select('voicemail_uuid', 'domain_uuid', 'voicemail_id', 'voicemail_mail_to');
-                },
-            ])
-            ->where('domain_uuid', session('domain_uuid'))
-            ->whereIn('extension_uuid', $ids)
-            ->get();
-
-        $processed = 0;
-        $skipped = max(count($ids) - $extensions->count(), 0);
-        $failed = 0;
-
-        foreach ($extensions as $extension) {
+        $processed = $skipped = $failed = 0;
+        $errors = [];
+        $notifications = [];
+        foreach (array_unique($data['items']) as $id) {
             try {
-                $mobileApp = $extension->mobile_app;
-                $user = null;
-
-                if ($data['action'] === 'add_contact') {
-                    if ($mobileApp) {
-                        $skipped++;
-                        continue;
-                    }
-
-                    $status = -1;
-
-                    $user = $ringotelApiService->createUser([
-                        'org_id' => $orgId,
-                        'conn_id' => $data['connection'],
-                        'name' => $extension->effective_caller_id_name,
-                        'email' => $extension->email ?: '',
-                        'ext' => $extension->extension,
-                        'username' => $extension->extension,
-                        'authname' => $extension->extension,
-                        'password' => $extension->password,
-                        'status' => $status,
-                        'noemail' => true,
-                    ]);
-
-                    MobileAppUsers::where('extension_uuid', $extension->extension_uuid)->delete();
-
-                    $appUser = new MobileAppUsers();
-                    $appUser->extension_uuid = $extension->extension_uuid;
-                    $appUser->domain_uuid = $extension->domain_uuid;
-                    $appUser->org_id = $orgId;
-                    $appUser->conn_id = $data['connection'];
-                    $appUser->user_id = $user['id'];
-                    $appUser->status = $user['status'];
-                    $appUser->save();
-
-                    $processed++;
-                    continue;
-                }
-
-                if ($data['action'] === 'enable') {
-                    if (!$mobileApp) {
-                        if ($resp = $this->enforceLimit('mobile_app_users', MobileAppUsers::class, 'domain_uuid')) {
-                            $skipped++;
-                            continue;
-                        }
-
-                        $user = $ringotelApiService->createUser([
-                            'org_id' => $orgId,
-                            'conn_id' => $data['connection'],
-                            'name' => $extension->effective_caller_id_name,
-                            'email' => $extension->email ?: '',
-                            'ext' => $extension->extension,
-                            'username' => $extension->extension,
-                            'authname' => $extension->extension,
-                            'password' => $extension->password,
-                            'status' => 1,
-                            'noemail' => true,
-                        ]);
-
-                        MobileAppUsers::where('extension_uuid', $extension->extension_uuid)->delete();
-
-                        $appUser = new MobileAppUsers();
-                        $appUser->extension_uuid = $extension->extension_uuid;
-                        $appUser->domain_uuid = $extension->domain_uuid;
-                        $appUser->org_id = $orgId;
-                        $appUser->conn_id = $data['connection'];
-                        $appUser->user_id = $user['id'];
-                        $appUser->status = $user['status'];
-                        $appUser->save();
-                    } elseif ((int) $mobileApp->status !== 1) {
-                        $user = $ringotelApiService->updateUser([
-                            'user_id' => $mobileApp->user_id,
-                            'org_id' => $mobileApp->org_id,
-                            'conn_id' => $mobileApp->conn_id,
-                            'status' => 1,
-                            'no_email' => true,
-                            'name' => $extension->effective_caller_id_name,
-                            'email' => $extension->email ?: '',
-                            'ext' => $extension->extension,
-                            'password' => $extension->password,
-                        ]);
-
-                        $mobileApp->status = 1;
-                        $mobileApp->save();
-                    } else {
-                        $skipped++;
-                        continue;
-                    }
-
-                    if ($user && $extension->email) {
-                        $user['email'] = $user['email'] ?? $extension->email;
-
-                        if ($hidePassInEmail === 'true') {
-                            $passwordToken = Str::random(40);
-                            MobileAppPasswordResetLinks::where('extension_uuid', $extension->extension_uuid)->delete();
-                            $appCredentials = new MobileAppPasswordResetLinks();
-                            $appCredentials->token = $passwordToken;
-                            $appCredentials->extension_uuid = $extension->extension_uuid;
-                            $appCredentials->domain = $user['domain'];
-                            $appCredentials->save();
-                            $user['password_url'] = route('appsGetPasswordByToken', $passwordToken);
-                        }
-
-                        $this->dispatchAppCredentials($user, $extension->domain_uuid);
-                    }
-
-                    $processed++;
-                    continue;
-                }
-
-                if (!$mobileApp) {
+                $result = $apps->perform(session('domain_uuid'), $id, $data['action'], $data['connection'] ?? null,
+                    expectedProvider: $data['provider'] ?? null);
+                if ($result === null) {
                     $skipped++;
-                    continue;
-                }
-
-                if ($data['action'] === 'deactivate') {
-                    if ((int) $mobileApp->status !== 1) {
-                        $skipped++;
-                        continue;
-                    }
-
-                    $ringotelApiService->deactivateUser([
-                        'org_id' => $mobileApp->org_id,
-                        'user_id' => $mobileApp->user_id,
-                    ]);
-
-                    $users = $ringotelApiService->getUsers($mobileApp->org_id, $mobileApp->conn_id);
-                    $user = collect($users)->firstWhere('username', $extension->extension);
-
-                    if ($user) {
-                        $mobileApp->user_id = $user->id;
-                    }
-
-                    $mobileApp->status = -1;
-                    $mobileApp->save();
+                } else {
                     $processed++;
-                    continue;
-                }
-
-                if ($data['action'] === 'remove') {
-                    $ringotelApiService->deleteUser([
-                        'org_id' => $mobileApp->org_id,
-                        'user_id' => $mobileApp->user_id,
-                    ]);
-
-                    $mobileApp->delete();
-                    $processed++;
-                    continue;
-                }
-
-                if ($data['action'] === 'reset_credentials') {
-                    if ((int) $mobileApp->status !== 1) {
-                        $skipped++;
-                        continue;
-                    }
-
-                    $user = $ringotelApiService->resetPassword([
-                        'org_id' => $mobileApp->org_id,
-                        'user_id' => $mobileApp->user_id,
-                        'noemail' => true,
-                    ]);
-
-                    if ($user && $extension->email) {
-                        $user['email'] = $user['email'] ?? $extension->email;
-
-                        if ($hidePassInEmail === 'true') {
-                            $passwordToken = Str::random(40);
-                            MobileAppPasswordResetLinks::where('extension_uuid', $extension->extension_uuid)->delete();
-                            $appCredentials = new MobileAppPasswordResetLinks();
-                            $appCredentials->token = $passwordToken;
-                            $appCredentials->extension_uuid = $extension->extension_uuid;
-                            $appCredentials->domain = $user['domain'];
-                            $appCredentials->save();
-                            $user['password_url'] = route('appsGetPasswordByToken', $passwordToken);
-                        }
-
-                        $this->dispatchAppCredentials($user, $extension->domain_uuid);
-                    }
-
-                    $processed++;
-                    continue;
                 }
             } catch (\Throwable $e) {
                 $failed++;
-                logger('AppsController@bulkUserAction item error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine(), [
-                    'extension_uuid' => $extension->extension_uuid,
-                    'action' => $data['action'],
-                ]);
+                $messages = $e instanceof ValidationException ? collect($e->errors())->flatten()->all() : [__('Mobile app action failed.')];
+                $errors[$id] = implode(' ', $messages);
+                foreach ($messages as $message) {
+                    $notifications[$message] = true;
+                }
             }
         }
 
-        $this->clearRingotelExtensionStatusCache($orgId);
+        $summary = __('Processed :processed, skipped :skipped, failed :failed.', compact('processed', 'skipped', 'failed'));
+        $messages = $errors ? ['summary' => [$summary]] : ['success' => [$summary]];
+        foreach (array_keys($notifications) as $index => $message) {
+            $messages[$index ? 'error_'.$index : 'error'] = [$message];
+        }
 
         return response()->json([
-            'messages' => [
-                'success' => [
-                    __('Mobile app bulk action completed successfully.'),
-                    __('Processed :processed, skipped :skipped.', [
-                        'processed' => $processed,
-                        'skipped' => $skipped + $failed,
-                    ]),
-                ],
-            ],
-        ], 200);
+            'messages' => $messages,
+            'failures' => $errors,
+        ]);
     }
 
-
-    /**
-     * Submit activate user request to Ringotel API
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function activateUser(RingotelApiService $ringotelApiService)
-    {
-        $this->ringotelApiService = $ringotelApiService;
-        try {
-            $currentDomain = session('domain_uuid');
-
-            $extension = QueryBuilder::for(Extensions::class)
-                ->select([
-                    'extension_uuid',
-                    'domain_uuid',
-                    'extension',
-                    'password',
-                    'effective_caller_id_name',
-                    'effective_caller_id_number',
-
-                ])
-                ->with([
-                    'voicemail' => function ($query) use ($currentDomain) {
-                        $query->where('domain_uuid', $currentDomain)
-                            ->select(
-                                'voicemail_uuid',
-                                'domain_uuid',
-                                'voicemail_id',
-                                'voicemail_mail_to',
-                            );
-                    },
-
-                    'mobile_app' => function ($query) {
-                        $query->select(
-                            'mobile_app_user_uuid',
-                            'extension_uuid',
-                            'conn_id',
-                        );
-                    },
-
-                ])
-                ->where('domain_uuid', $currentDomain)
-                ->whereKey(request('extension_uuid'))
-                ->firstOrFail();
-
-            $params = [
-                'user_id'   => request('user_id'),
-                'org_id'    => request('org_id'),
-                'conn_id'   => $extension->mobile_app->conn_id,
-                'status'    => 1,
-                'no_email'  => true,
-                'name'      => $extension->effective_caller_id_name,
-                'email'     => $extension->email ?? '',
-                'ext'       => $extension->extension,
-                'password'  => $extension->password,
-            ];
-
-            $user = $ringotelApiService->updateUser($params);
-
-            $extension->mobile_app->status = 1;
-            $extension->mobile_app->save();
-            $this->clearRingotelExtensionStatusCache(request('org_id'));
-
-            // We don't show the password and QR code for the organisations that has dont_send_user_credentials=true
-            $hidePassInEmail = get_domain_setting('dont_send_user_credentials');
-            if ($hidePassInEmail === null) {
-                $hidePassInEmail = 'false';
-            }
-
-            // If success and user is activated send user email with credentials
-            if ($user) {
-                if ($hidePassInEmail == 'true') {
-                    // Include get-password link
-                    $passwordToken = Str::random(40);
-                    MobileAppPasswordResetLinks::where('extension_uuid', request('extension_uuid'))->delete();
-                    $appCredentials = new MobileAppPasswordResetLinks();
-                    $appCredentials->token = $passwordToken;
-                    $appCredentials->extension_uuid = request('extension_uuid');
-                    $appCredentials->domain = $user['domain'];
-                    $appCredentials->save();
-
-                    $passwordUrlShow = userCheckPermission('mobile_apps_password_url_show') ?? 'false';
-                    $includePasswordUrl = route('appsGetPasswordByToken', $passwordToken);
-                    $user['password_url'] = $includePasswordUrl;
-                }
-                if ($extension->email) {
-                    $this->dispatchAppCredentials($user, $extension->domain_uuid);
-                }
-            }
-
-            $qrcode = "";
-            if ($hidePassInEmail == 'false') {
-                $qrcode = QrCode::format('png')->generate('{"domain":"' . $user['domain'] .
-                    '","username":"' . $user['username'] . '","password":"' .  $user['password'] . '"}');
-            } else {
-                $user['password_url'] = $passwordUrlShow == 'true' ? route('appsGetPasswordByToken', $passwordToken) : null;
-                $user['password'] = null;
-            }
-
-            return response()->json([
-                'user' => $user,
-                'qrcode' => ($qrcode != "") ? base64_encode($qrcode) : null,
-                'messages' => ['success' => [__('Mobile app has been activated')]]
-            ], 200);
-        } catch (\Exception $e) {
-            logger('ExtensionsController@activateUser error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            return response()->json([
-                'status' => 500,
-                'error' => [
-                    'message' => __('An unexpected error occurred. Please try again later.'),
-                ],
-            ]);
-        }
-    }
-
-    /**
-     * Submit deactivate user request to Ringotel API
-     *
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function deactivateUser(RingotelApiService $ringotelApiService)
-    {
-        // logger(request()->all());
-        $this->ringotelApiService = $ringotelApiService;
-        try {
-
-            $mobile_app = MobileAppUsers::find(request('mobile_app_user_uuid'));
-
-            $params['org_id'] = request('org_id');
-            $params['user_id'] = request('user_id');
-
-            // Send request to deactivate user
-            $response = $this->ringotelApiService->deactivateUser($params);
-
-            $users = $ringotelApiService->getUsers(request('org_id'), request('conn_id'));
-
-            $user = collect($users)->firstWhere('username', request('ext'));
-
-            if ($user) {
-                $mobile_app = MobileAppUsers::where('user_id', request('user_id'))->first();
-                $mobile_app->user_id = $user->id;
-                $mobile_app->status = -1;
-                $mobile_app->save();
-            }
-            $this->clearRingotelExtensionStatusCache(request('org_id'));
-
-            return response()->json([
-                'messages' => ['success' => [__('Mobile app has been deactivated')]]
-            ], 200);
-        } catch (\Exception $e) {
-            logger('ExtensionsController@deactivateUser error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            return response()->json([
-                'status' => 500,
-                'error' => [
-                    'message' => __('An unexpected error occurred. Please try again later.'),
-                ],
-            ]);
-        }
-    }
 
     public function setUserState(Request $request, RingotelApiService $ringotelApiService)
     {
@@ -1627,7 +879,7 @@ class AppsController extends Controller
         ]);
 
         try {
-            $mobileApp = MobileAppUsers::query()
+            $mobileApp = MobileAppUsers::ringotel()
                 ->whereKey($request->input('mobile_app_user_uuid'))
                 ->where('domain_uuid', session('domain_uuid'))
                 ->where('status', 1)
@@ -1665,7 +917,7 @@ class AppsController extends Controller
         ]);
 
         try {
-            $mobileApp = MobileAppUsers::query()
+            $mobileApp = MobileAppUsers::ringotel()
                 ->whereKey($request->input('mobile_app_user_uuid'))
                 ->where('domain_uuid', session('domain_uuid'))
                 ->where('status', 1)
@@ -1763,82 +1015,6 @@ class AppsController extends Controller
         return $ringotelUser;
     }
 
-    public function emailUser()
-    {
-        SendAppCredentials::dispatch()->onQueue('emails');
-
-        //Log::info('Dispatched email ');
-        return 'Dispatched email ';
-    }
-
-    /**
-     * Retrieve the Ringotel API token from DefaultSettings.
-     *
-     * @param UpdateRingotelApiTokenRequest $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function getToken()
-    {
-        try {
-            // Retrieve the API token from DefaultSettings
-            $token = DefaultSettings::where([
-                ['default_setting_category', '=', 'mobile_apps'],
-                ['default_setting_subcategory', '=', 'ringotel_api_token'],
-                ['default_setting_enabled', '=', 'true'],
-            ])->value('default_setting_value');
-
-            return response()->json([
-                'success' => true,
-                'token' => $token,
-            ], 200); // 200 OK with the token value
-        } catch (\Exception $e) {
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Unable to retrieve API Token. Check logs for more details')]],
-            ], 500); // 500 Internal Server Error for any other errors
-        }
-    }
-
-
-    /**
-     * Update or create the Ringotel API token in DefaultSettings.
-     *
-     * @param UpdateRingotelApiTokenRequest $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function updateToken(UpdateRingotelApiTokenRequest $request)
-    {
-        $inputs = $request->validated();
-
-        try {
-            // Update or create the Ringotel API token in DefaultSettings
-            DefaultSettings::updateOrCreate(
-                [
-                    'default_setting_category' => 'mobile_apps',
-                    'default_setting_subcategory' => 'ringotel_api_token',
-                ],
-                [
-                    'default_setting_name' => 'text',
-                    'default_setting_value' => $inputs['token'], // Use the validated token input
-                    'default_setting_enabled' => 'true', // Ensure the setting is enabled
-                ]
-            );
-
-            // Return a JSON response indicating success
-            return response()->json([
-                'messages' => ['success' => [__('API Token was successfully updated')]]
-            ], 201);
-        } catch (\Exception $e) {
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            // Handle any other exception that may occur
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Unable to update API Token. Check logs for more details')]]
-            ], 500);  // 500 Internal Server Error for any other errors
-        }
-    }
 
     public function getRegions()
     {
@@ -1862,10 +1038,5 @@ class AppsController extends Controller
         return $regions;
     }
 
-    protected function dispatchAppCredentials(array $user, ?string $domainUuid): void
-    {
-        $user['domain_uuid'] = $domainUuid;
 
-        SendAppCredentials::dispatch($user)->onQueue('emails');
-    }
 }

@@ -6,6 +6,7 @@
 require "resources.functions.config"
 
 local Database = require "resources.functions.database"
+local blf_gc = require "lua.blf_gc"
 
 local CF_PREFIX   = "flow"
 local DEBUG_MODE  = false
@@ -193,7 +194,7 @@ local function main()
     local consumer = freeswitch.EventConsumer("PRESENCE_PROBE")
 
     while true do
-        local ev = consumer:pop(10) -- 10 second timeout
+        local ev = consumer:pop(1, 1000)  -- wake on idle to collect the last batch
         if ev then
             local name = ev:getHeader("Event-Name") or ""
             if name == "PRESENCE_PROBE" then
@@ -202,6 +203,10 @@ local function main()
                     debug_log("ERR", "handle_probe failed: " .. tostring(err))
                 end
             end
+            ev = nil
+            blf_gc.processed()
+        else
+            blf_gc.idle()
         end
     end
 end

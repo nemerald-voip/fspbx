@@ -28,9 +28,9 @@ class PhpPackageUpgradeTests(unittest.TestCase):
         self.os_release = self.root / 'os-release'
         self.os_release.write_text('ID=debian\nVERSION_ID=12\n')
         self.state = {
-            'installed': {name: '8.4.27-1' for name in
+            'installed': {name: '8.4.28-1' for name in
                           ('php8.4-cli', 'php8.4-fpm', 'php8.4-common', 'php8.4-opcache', 'php8.4-pgsql')},
-            'candidate': '8.4.28-4+debsuryorg12.1+1',
+            'candidate': '8.4.29-1+debsuryorg12.1+1',
         }
         self.state['installed']['php8.4-redis'] = '6.3.0-1'
         stub = self.bin / 'stub'
@@ -142,23 +142,23 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
                     self.state['installed'] = {}
                 output = self.run_upgrade(argument=None)
                 self.assertEqual('Set up PHP repository' in output, not preinstalled)
-                self.assertIn('PHP CLI 8.4.28, FPM 8.4.28', output)
+                self.assertIn('PHP CLI 8.4.29, FPM 8.4.29', output)
                 self.assertIn('Set up ESL', output)
                 self.assertIn(['update-alternatives', '--set', 'php', '/usr/bin/php8.4'], self.commands)
                 self.assertIn(['systemctl', 'restart', 'php8.4-fpm'], self.commands)
-                self.state['installed'] = {'php8.4-cli': '8.4.27-1', 'php8.4-fpm': '8.4.27-1'}
+                self.state['installed'] = {'php8.4-cli': '8.4.28-1', 'php8.4-fpm': '8.4.28-1'}
 
     def test_fresh_install_stops_before_installing_an_old_candidate(self):
         self.prepare_fresh_install()
-        self.state['candidates'] = {'php8.4-fpm': '8.4.27-1'}
+        self.state['candidates'] = {'php8.4-fpm': '8.4.28-1'}
         output = self.run_upgrade(1, argument=None)
-        self.assertIn('php8.4-fpm: candidate 8.4.27-1 does not provide PHP 8.4.28', output)
+        self.assertIn('php8.4-fpm: candidate 8.4.28-1 does not provide PHP 8.4.29', output)
         self.assertFalse(any(cmd[0] == 'apt-get' and 'install' in cmd for cmd in self.commands))
         self.assertNotIn('Set up ESL', output)
 
     def test_fresh_install_rejects_an_old_fpm_or_incorrect_default_cli_after_install(self):
         self.prepare_fresh_install()
-        for key, version in (('fpm_version', '8.4.27'), ('default_cli_version', '8.4.27'),
+        for key, version in (('fpm_version', '8.4.28'), ('default_cli_version', '8.4.28'),
                              ('default_cli_version', '8.6.0')):
             with self.subTest(key=key, version=version):
                 self.state[key] = version
@@ -168,10 +168,9 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
                 self.assertNotIn('Set up ESL', output)
                 del self.state[key]
 
-    def test_upgrades_debian_11_12_and_13_using_existing_packages(self):
-        for release, version in ((11, '8.4.28-1~local11'),  # Hypothetical patched repository.
-                                 (12, '8.4.28-4+debsuryorg12.1+1'),
-                                 (13, '8.4.28-1~deb13u1')):
+    def test_upgrades_debian_12_and_13_using_existing_packages(self):
+        for release, version in ((12, '8.4.29-1+debsuryorg12.1+1'),
+                                 (13, '8.4.29-1+debsuryorg13.1+1')):
             with self.subTest(release=release):
                 self.os_release.write_text(f'ID=debian\nVERSION_ID={release}\n')
                 self.state['candidate'] = version
@@ -189,27 +188,34 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
                 self.assertIn(['systemctl', 'is-active', '--quiet', 'php8.4-fpm'], self.commands)
 
     def test_old_or_missing_candidates_do_not_install_or_restart(self):
-        for version in ('8.4.9-1', '8.4.27-1', '8.4.28~rc1-1', '(none)'):
+        for version in ('8.4.9-1', '8.4.27-1', '8.4.28-1', '8.4.29~rc1-1', '(none)'):
             with self.subTest(version=version):
                 self.state['candidate'] = version
-                self.assertIn('does not provide PHP 8.4.28', self.run_upgrade(1))
+                self.assertIn('does not provide PHP 8.4.29', self.run_upgrade(1))
                 self.assertFalse(any('install' in cmd or cmd[0] == 'systemctl' for cmd in self.commands))
 
     def test_fpm_candidate_is_checked_independently(self):
-        self.state['candidates'] = {'php8.4-fpm': '8.4.27-1'}
-        self.assertIn('php8.4-fpm: candidate 8.4.27-1', self.run_upgrade(1))
+        self.state['candidates'] = {'php8.4-fpm': '8.4.28-1'}
+        self.assertIn('php8.4-fpm: candidate 8.4.28-1', self.run_upgrade(1))
         self.assertFalse(any('install' in cmd for cmd in self.commands))
 
-    def test_unavailable_php_on_debian_11_fails_before_apt(self):
-        self.os_release.write_text('ID=debian\nVERSION_ID=11\n')
+    def test_missing_php_fails_before_apt(self):
         self.state['installed'] = {}
         self.assertIn('existing PHP 8.4 installation', self.run_upgrade(1))
         self.assertFalse(any(cmd[0] == 'apt-get' for cmd in self.commands))
 
-    def test_unsupported_os_and_unknown_options_do_not_run_commands(self):
-        self.os_release.write_text('ID=ubuntu\nVERSION_ID=24.04\n')
-        self.run_upgrade(1)
-        self.assertEqual(self.commands, [])
+    def test_unsupported_os_stops_before_repository_or_package_changes(self):
+        self.prepare_fresh_install()
+        for distro, release in (('debian', '11'), ('ubuntu', '24.04')):
+            self.os_release.write_text(f'ID={distro}\nVERSION_ID={release}\n')
+            for argument in (None, '--upgrade-only'):
+                with self.subTest(distro=distro, release=release, argument=argument):
+                    output = self.run_upgrade(1, argument)
+                    self.assertIn('require Debian 12 or 13', output)
+                    self.assertNotIn('Set up PHP repository', output)
+                    self.assertEqual(self.commands, [])
+
+    def test_unknown_options_do_not_run_commands(self):
         self.run_upgrade(1, '--unknown')
         self.assertEqual(self.commands, [])
 
@@ -227,11 +233,11 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
 
     def test_failed_refresh_with_an_old_or_missing_php_candidate_still_stops_patching(self):
         self.state['refresh_error'] = 100
-        for version in ('8.4.27-1', '(none)'):
+        for version in ('8.4.28-1', '(none)'):
             with self.subTest(version=version):
                 self.state['candidate'] = version
                 output = self.run_upgrade(1)
-                self.assertIn('does not provide PHP 8.4.28', output)
+                self.assertIn('does not provide PHP 8.4.29', output)
                 self.assertNotIn('PHP security update verified', output)
                 self.assertFalse(any('install' in cmd or cmd[0] == 'systemctl' for cmd in self.commands))
 
@@ -245,13 +251,13 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
 
     def test_successful_apt_exit_with_unpatched_packages_is_rejected(self):
         self.state['no_upgrade'] = True
-        self.assertIn('is still 8.4.27-1', self.run_upgrade(1))
+        self.assertIn('is still 8.4.28-1', self.run_upgrade(1))
         self.assertFalse(any(cmd[0] == 'systemctl' for cmd in self.commands))
 
     def test_old_runtime_binaries_are_rejected(self):
         for binary in ('cli_version', 'fpm_version'):
             with self.subTest(binary=binary):
-                self.state[binary] = '8.4.27'
+                self.state[binary] = '8.4.28'
                 self.assertIn('CLI/FPM binaries', self.run_upgrade(1))
                 self.assertFalse(any(cmd[0] == 'systemctl' for cmd in self.commands))
                 del self.state[binary]
@@ -281,16 +287,17 @@ install_esl_php84_via_installer() { echo "Set up ESL"; }
         self.assertIn('PHP security update verified', output)
 
     def test_version_probe_checks_both_binaries_without_package_or_service_work(self):
-        for cli, fpm, expected in (('8.4.28', '8.4.28', 0), ('8.4.29', '8.4.29', 0),
-                                   ('8.4.27', '8.4.28', 1), ('8.4.28', '8.4.27', 1),
-                                   ('8.4.28RC1', '8.4.28', 1)):
+        for cli, fpm, expected in (('8.4.29', '8.4.29', 0), ('8.4.30', '8.4.30', 0),
+                                   ('8.4.28', '8.4.29', 1), ('8.4.29', '8.4.28', 1),
+                                   ('8.4.28', '8.4.28', 1), ('8.4.29RC1', '8.4.29', 1),
+                                   ('8.5.0', '8.4.29', 1), ('8.4.29', '8.5.0', 1)):
             with self.subTest(cli=cli, fpm=fpm):
                 self.state.update(cli_version=cli, fpm_version=fpm)
                 self.assertIn(f'PHP CLI {cli}, FPM {fpm}', self.run_upgrade(expected, '--check-version'))
                 self.assertEqual([cmd[0] for cmd in self.commands], ['php-fpm8.4', 'php8.4'])
 
     def test_already_patched_and_newer_packages_are_safe_to_rerun(self):
-        for version in ('8.4.28-1~deb13u1', '8.4.29-1~deb13u1'):
+        for version in ('8.4.29-1~deb13u1', '8.4.30-1~deb13u1'):
             with self.subTest(version=version):
                 self.state['candidate'] = version
                 for package in self.state['installed']:

@@ -2263,7 +2263,7 @@ paths:
                       key_area:
                         type: string
                         description: ''
-                        example: side
+                        example: main
                         enum:
                           - main
                           - side
@@ -4236,7 +4236,7 @@ paths:
     post:
       summary: 'Create an extension'
       operationId: createAnExtension
-      description: "Create an extension in the selected account. Provide the extension number,\nthe first name to display in the directory, and whether to create a voicemail box.\n\nRequires access to the account and the `extension_add` permission."
+      description: "Provide the extension number and choose whether to create a voicemail box.\nFirst and last names are optional.\n\nRequires access to the account and the `extension_add` permission."
       parameters: []
       responses:
         201:
@@ -4522,7 +4522,7 @@ paths:
                   example: true
                 directory_first_name:
                   type: string
-                  description: 'Required for normal extensions. For a public-context gateway port, omit both names to preserve the caller name from the line. This field is required unless <code>user_context</code> is in <code>public</code>. Must not be greater than 60 characters.'
+                  description: 'Optional first name for directory display. Must not be greater than 60 characters.'
                   example: Front
                   nullable: true
                 directory_last_name:
@@ -5312,7 +5312,7 @@ paths:
                   example: 1001.0
                 directory_first_name:
                   type: string
-                  description: 'Omit to keep the current first name. A public-context gateway port can clear both names to preserve the caller name from the line. Must not be greater than 60 characters.'
+                  description: 'Omit to keep the current first name. Send `null` to clear it. Must not be greater than 60 characters.'
                   example: Front
                   nullable: true
                 directory_last_name:
@@ -9945,14 +9945,10 @@ paths:
                   example: true
                 routing_options:
                   type: array
-                  description: 'Optional call routing options.'
-                  example:
-                    -
-                      type: ring_groups
-                      extension: '9000'
+                  description: ''
+                  example: null
                   items:
                     type: object
-                    nullable: true
                     properties:
                       type:
                         type: string
@@ -9965,6 +9961,7 @@ paths:
                           - ivrs
                           - business_hours
                           - time_conditions
+                          - custom_dialplans
                           - contact_centers
                           - bridges
                           - faxes
@@ -9979,7 +9976,7 @@ paths:
                           - hangup
                       extension:
                         type: string
-                        description: 'Digits target for this routing type (extension or external).'
+                        description: 'Target for this routing type. For a custom dialplan, use its exact dialplan number, including any star or pound sign.'
                         example: '9000'
                       bridge_uuid:
                         type: string
@@ -10614,14 +10611,10 @@ paths:
                   example: true
                 routing_options:
                   type: array
-                  description: 'Optional call routing options.'
-                  example:
-                    -
-                      type: ring_groups
-                      extension: '9000'
+                  description: ''
+                  example: null
                   items:
                     type: object
-                    nullable: true
                     properties:
                       type:
                         type: string
@@ -10634,6 +10627,7 @@ paths:
                           - ivrs
                           - business_hours
                           - time_conditions
+                          - custom_dialplans
                           - contact_centers
                           - bridges
                           - faxes
@@ -10648,7 +10642,7 @@ paths:
                           - hangup
                       extension:
                         type: string
-                        description: 'Digits target for this routing type (extension or external).'
+                        description: 'Target for this routing type. For a custom dialplan, use its exact dialplan number, including any star or pound sign.'
                         example: '9000'
                       bridge_uuid:
                         type: string
@@ -13883,6 +13877,7 @@ paths:
                     - ivrs
                     - business_hours
                     - time_conditions
+                    - custom_dialplans
                     - contact_centers
                     - bridges
                     - faxes
@@ -13914,6 +13909,7 @@ paths:
                     - ivrs
                     - business_hours
                     - time_conditions
+                    - custom_dialplans
                     - contact_centers
                     - faxes
                     - call_flows
@@ -13992,11 +13988,11 @@ paths:
                       destination_prompt:
                         type: boolean
                         description: 'This field is required when <code>members</code> is present.'
-                        example: true
+                        example: false
                       destination_enabled:
                         type: boolean
                         description: 'This field is required when <code>members</code> is present.'
-                        example: true
+                        example: false
               required:
                 - ring_group_name
                 - ring_group_extension
@@ -14656,6 +14652,7 @@ paths:
                     - ivrs
                     - business_hours
                     - time_conditions
+                    - custom_dialplans
                     - contact_centers
                     - bridges
                     - faxes
@@ -14672,21 +14669,6 @@ paths:
                   type: string
                   description: 'Optional no-answer target (required for many fallback_action values). For voicemails, this is the mailbox.'
                   example: '101'
-                ring_group_cid_name_prefix:
-                  type: string
-                  description: 'Optional caller ID name prefix applied to calls coming from this ring group. Must not be greater than 20 characters.'
-                  example: Sales
-                  nullable: true
-                ring_group_cid_number_prefix:
-                  type: string
-                  description: 'Optional caller ID number prefix applied to calls coming from this ring group. Must not be greater than 20 characters.'
-                  example: '9'
-                  nullable: true
-                ring_group_description:
-                  type: string
-                  description: 'Optional ring group description/label. Must not be greater than 150 characters.'
-                  example: 'Main sales queue (ring group)'
-                  nullable: true
                 ring_group_forward_enabled:
                   type: boolean
                   description: 'Whether call forwarding is active for the ring group. Defaults to false if omitted.'
@@ -14702,6 +14684,7 @@ paths:
                     - ivrs
                     - business_hours
                     - time_conditions
+                    - custom_dialplans
                     - contact_centers
                     - faxes
                     - call_flows
@@ -14718,6 +14701,21 @@ paths:
                   type: string
                   description: 'Forward target when forward_action=external (digits, may include a single leading +).'
                   example: '+12135551212'
+                ring_group_cid_name_prefix:
+                  type: string
+                  description: 'Optional caller ID name prefix applied to calls coming from this ring group. Must not be greater than 20 characters.'
+                  example: Sales
+                  nullable: true
+                ring_group_cid_number_prefix:
+                  type: string
+                  description: 'Optional caller ID number prefix applied to calls coming from this ring group. Must not be greater than 20 characters.'
+                  example: '9'
+                  nullable: true
+                ring_group_description:
+                  type: string
+                  description: 'Optional ring group description/label. Must not be greater than 150 characters.'
+                  example: 'Main sales queue (ring group)'
+                  nullable: true
                 ring_group_caller_id_name:
                   type: string
                   description: 'Optional forced caller ID name for outbound calls from this ring group. Must not be greater than 20 characters.'
@@ -14774,7 +14772,7 @@ paths:
                       destination_prompt:
                         type: boolean
                         description: 'This field is required when <code>members</code> is present.'
-                        example: true
+                        example: false
                       destination_enabled:
                         type: boolean
                         description: 'This field is required when <code>members</code> is present.'

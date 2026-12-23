@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Devices;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -57,6 +58,16 @@ class DigestProvisionAuth
 
         $domainUuid = (string) $device->domain_uuid;
         $settings = $this->settingsResolver->resolve($domainUuid);
+        $hash = substr(hash_hmac('sha256', $domainUuid, config('app.key')), 0, 16);
+
+        return $this->authenticate($request, $next, $device, $settings, "Prov-$hash");
+    }
+
+    /** Shared after each URL family has resolved the device and its own policy. */
+    public function authenticate(Request $request, Closure $next, Devices $device, array $settings, string $realm, bool $legacy = false)
+    {
+        $debug = false;
+        $domainUuid = (string) $device->domain_uuid;
         $cidrs = $this->authPolicy->cidrs($settings);
 
         if (!$this->authPolicy->clientIpAllowed($cidrs, (string) $request->ip())) {
@@ -68,8 +79,6 @@ class DigestProvisionAuth
             return response('', 404);
         }
 
-        $hash  = substr(hash_hmac('sha256', (string) $domainUuid, config('app.key')), 0, 16);
-        $realm = "Prov-$hash";
         $username = $this->authPolicy->username($settings);
         $passwords = $this->authPolicy->passwords($settings);
 
@@ -83,7 +92,7 @@ class DigestProvisionAuth
             return $next($request);
         }
 
-        if ($this->userAgentForcesBasic($request)) {
+        if (!$legacy && $this->userAgentForcesBasic($request)) {
             $authTypeValue = 'basic';
             $authType = 'basic';
         } else {
@@ -97,7 +106,7 @@ class DigestProvisionAuth
         }
 
 
-        $auth   = $request->header('Authorization', '');
+        $auth = $request->header('Authorization', $request->server('PHP_AUTH_DIGEST', ''));
         $scheme = strtolower(strtok($auth, ' ')) ?: '';
 
         $this->dbg($debug, 'auth.check', [
@@ -132,6 +141,10 @@ class DigestProvisionAuth
                 return $this->challengeDigest($realm, false, $debug);
             }
             if (!hash_equals($username, $parts['username'])) {
+                return $this->challengeDigest($realm, false, $debug);
+            }
+            if ($legacy && ($parts['uri'] !== $request->getRequestUri() || ($parts['qop'] ?? '') !== 'auth'
+                || empty($parts['cnonce']) || empty($parts['nc']))) {
                 return $this->challengeDigest($realm, false, $debug);
             }
             if (!$this->nonceValid($parts['nonce'], $parts['nc'] ?? null)) {

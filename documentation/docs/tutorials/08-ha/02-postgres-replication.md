@@ -101,7 +101,7 @@ Common Adjustments
 
 -   **Index bloat or vacuum**: Regular `VACUUM (ANALYZE)` recommended on active tables.
 
--   **Schema changes**: Make DDL changes on the **primary**, then verify they replicate cleanly before traffic cutover.
+-   **Schema changes**: Logical replication does not copy schema changes. Run the migrations on both servers as described in [How to update](/docs/updates#multinode-deployments).
 
 
 Rollback

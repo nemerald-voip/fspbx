@@ -14,5 +14,6 @@ class MobileAppData extends Data
         public ?string $user_id,
         public ?string $status,
         public ?bool $exclude_from_stale_report,
+        public string $provider = 'ringotel',
     ) {}
 }

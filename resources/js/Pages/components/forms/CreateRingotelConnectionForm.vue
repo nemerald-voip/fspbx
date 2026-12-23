@@ -48,7 +48,7 @@
                                     <LabelInputRequired :label="$t('Protocol')" class="truncate mb-1" />
                                     <ComboBox :options="options.protocols" :search="true" :placeholder="$t('Select protocol')"
                                         :error="errors?.protocol && errors.protocol.length > 0"
-                                        :selectedItem="options.settings.mobile_app_conn_protocol"
+                                        :selectedItem="options.settings.ringotel_conn_protocol"
                                         @update:model-value="handleUpdateProtocolField" />
                                     <div v-if="errors?.protocol" class="mt-2 text-xs text-red-600">
                                         {{ errors.protocol[0] }}
@@ -511,12 +511,12 @@ const parseDefaultCustomPages = (value) => {
 const form = reactive({
     org_id: props.options.orgId,
     connection_name: props.options.settings.suggested_connection_name,
-    protocol: props.options.settings.mobile_app_conn_protocol,
+    protocol: props.options.settings.ringotel_conn_protocol,
     domain: props.options.model.domain_name,
     port: props.options.settings.connection_port,
     dont_verify_server_certificate: props.options.settings.dont_verify_server_certificate === "true",
     disable_srtp: props.options.settings.disable_srtp === "true",
-    proxy: props.options.settings.mobile_app_proxy,
+    proxy: props.options.settings.ringotel_proxy,
     multitenant: props.options.settings.multitenant_mode === "true",
     
     codecs: initialCodecs,

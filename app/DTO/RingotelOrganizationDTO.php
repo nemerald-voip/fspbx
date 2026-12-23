@@ -15,15 +15,19 @@ class RingotelOrganizationDTO
 
     public function __construct(array $data)
     {
-        $this->created = $data['created'];
+        if (! isset($data['id'], $data['name'], $data['domain'], $data['packageid'], $data['region'])) {
+            throw new \UnexpectedValueException(__('Ringotel returned incomplete organization details.'));
+        }
+
+        $this->created = $data['created'] ?? null;
         $this->domain = $data['domain'];
         $this->name = $data['name'];
-        $this->options = $data['options'];
+        $this->options = $data['options'] ?? [];
         $this->packageid = $data['packageid'];
         $this->id = $data['id'];
         $this->region = $data['region'];
-        $this->params = $data['params'] ?? []; 
-        $this->status = $data['status'];
+        $this->params = $data['params'] ?? [];
+        $this->status = $data['status'] ?? null;
     }
 
     public static function fromArray(array $data)

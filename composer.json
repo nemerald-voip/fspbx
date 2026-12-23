@@ -34,6 +34,7 @@
         "predis/predis": "^2.0",
         "simplesoftwareio/simple-qrcode": "^4.2",
         "skoerfgen/acmecert": "^3.7",
+        "smarty/smarty": "^4.5",
         "spatie/laravel-activitylog": "^4.8",
         "spatie/laravel-data": "^4.8",
         "spatie/laravel-query-builder": "^5.7",
@@ -60,8 +61,7 @@
             "Database\\Seeders\\": "database/seeders/"
         },
         "files": [
-            "app/helpers.php",
-            "app/Support/legacy_autoload.php"
+            "app/helpers.php"
         ],
         "exclude-from-classmap": [
             "Modules/*/vendor/"

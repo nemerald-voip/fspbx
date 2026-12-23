@@ -411,15 +411,14 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/apps/mobile-app-options', [AppsController::class, 'getMobileAppOptions'])->name('apps.user.options');
     //Route::get('/apps/organization/update', [AppsController::class, 'updateOrganization']) ->name('appsUpdateOrganization');
     Route::get('/apps/connection/update', [AppsController::class, 'updateConnection'])->name('appsUpdateConnection');
-    Route::post('/apps/user/create', [AppsController::class, 'createUser'])->name('apps.user.create');
-    Route::post('/apps/user/delete', [AppsController::class, 'deleteUser'])->name('apps.user.delete');
-    Route::post('/apps/user/activate', [AppsController::class, 'activateUser'])->name('apps.user.activate');
-    Route::post('/apps/user/deactivate', [AppsController::class, 'deactivateUser'])->name('apps.user.deactivate');
+    Route::post('/apps/user/create', [AppsController::class, 'userAction'])->name('apps.user.create');
+    Route::post('/apps/user/delete', [AppsController::class, 'userAction'])->name('apps.user.delete');
+    Route::post('/apps/user/activate', [AppsController::class, 'userAction'])->name('apps.user.activate');
+    Route::post('/apps/user/deactivate', [AppsController::class, 'userAction'])->name('apps.user.deactivate');
     Route::post('/apps/user/state', [AppsController::class, 'setUserState'])->name('apps.user.state');
     Route::post('/apps/user/device/delete', [AppsController::class, 'deleteDevice'])->name('apps.user.device.delete');
-    Route::post('/apps/user/reset-password', [AppsController::class, 'resetPassword'])->name('apps.user.reset');
+    Route::post('/apps/user/reset-password', [AppsController::class, 'userAction'])->name('apps.user.reset');
     Route::post('/apps/users/{extension}/status', [AppsController::class, 'SetStatus'])->name('appsSetStatus');
-    Route::get('/apps/email', [AppsController::class, 'emailUser'])->name('emailUser');
 
     // Speed Dial
     Route::get('speed-dial', [SpeedDialController::class, 'index'])->name('speed-dial.index');

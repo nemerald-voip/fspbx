@@ -1376,7 +1376,7 @@
                                                         <h1 class="flex gap-x-3 text-md">
                                                             <span class="font-semibold ">{{ $t('Mobile App Status') }}:</span>
                                                             <Badge backgroundColor="bg-blue-100"
-                                                                textColor="text-blue-700" :text="$t('Contact Only')"
+                                                                textColor="text-blue-700" :text="hasAppCapability('contacts') ? $t('Contact Only') : $t('Inactive')"
                                                                 ringColor="ring-blue-400/20"
                                                                 class="px-2 py-1 text-xs font-semibold" />
                                                         </h1>
@@ -1398,7 +1398,7 @@
                                                 </StaticElement>
 
                                                 <StaticElement name="mobile_app_ringotel_state"
-                                                    :conditions="[() => !!mobileAppOptions?.mobile_app && mobileAppOptions?.mobile_app?.status == 1]">
+                                                    :conditions="[() => hasAppCapability('presence') && mobileAppOptions?.mobile_app?.status == 1]">
                                                     <div class="mt-4 space-y-4 rounded-md border border-gray-200 bg-gray-50 p-4">
                                                         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                                             <div>
@@ -1449,7 +1449,8 @@
                                                 </StaticElement>
 
                                                 <ButtonElement name="enable_mobile_app" :button-label="$t('Enable')"
-                                                    :label="$t('Step 1: Enable Mobile App for Extension')"
+                                                    :label="$t('Enable Mobile App for Extension')"
+                                                    :loading="isMobileAppLoading.submit"
                                                     @click="handleMobileAppEnableButtonClick"
                                                     :description="$t('Allow this extension to sign in and use the mobile app.')"
                                                     :conditions="[() => !mobileAppOptions?.mobile_app && mobileAppOptions && !creatingInitiated]" />
@@ -1462,19 +1463,19 @@
                                                     :label="$t('OR Step 1: Add to Address Book (BLF)')" :secondary="true"
                                                     @click="handleMobileAppContactButtonClick"
                                                     :description="$t('Create a new contact entry for this extension in the company address book.')"
-                                                    :conditions="[() => !mobileAppOptions?.mobile_app && mobileAppOptions && !creatingInitiated]" />
+                                                    :conditions="[() => hasAppCapability('contacts') && !mobileAppOptions?.mobile_app && mobileAppOptions && !creatingInitiated]" />
 
 
                                                 <SelectElement name="mobile_app_connection"
                                                     :items="mobileAppOptions?.connections" :search="true"
-                                                    :native="false" :label="$t('Step 2: Select connection')" label-prop="name"
+                                                    :native="false" :label="$t('Select connection')" label-prop="name"
                                                     value-prop="id" input-type="search" autocomplete="off"
                                                     :strict="false" :columns="{
                                                         sm: {
                                                             wrapper: 6,
                                                         },
                                                     }"
-                                                    :conditions="[() => !!mobileAppOptions?.connections && creatingInitiated]" />
+                                                    :conditions="[() => hasAppCapability('connections') && creatingInitiated]" />
 
                                                 <StaticElement name="mobile_app_credentials"
                                                     :conditions="[() => !!mobileApp]">
@@ -1548,7 +1549,7 @@
                                                     :button-label="$t('Reset Credentials')" :label="$t('Reset Mobile App Login')"
                                                     :loading="isMobileAppLoading.reset"
                                                     @click="handleMobileAppResetButtonClick"
-                                                    :description="$t('Generate new app credentials and sign out all currently logged-in devices.')"
+                                                    :description="$t('Generate new credentials for this mobile app user.')"
                                                     :conditions="[() => !!mobileAppOptions?.mobile_app && mobileAppOptions?.mobile_app?.status == 1]" />
 
                                                 <GroupElement name="container3"
@@ -1558,7 +1559,7 @@
                                                     :label="$t('Suspend Mobile App Access')"
                                                     :loading="isMobileAppLoading.deactivate"
                                                     @click="handleMobileAppDeactivateButtonClick"
-                                                    :description="$t('Prevent this extension from signing in to the mobile app. The user will remain visible in the address book.')"
+                                                    :description="$t('Disable mobile app access for this extension.')"
                                                     :secondary="true"
                                                     :conditions="[() => !!mobileAppOptions?.mobile_app && mobileAppOptions?.mobile_app?.status == 1]" />
 
@@ -1583,7 +1584,7 @@
                                                     :conditions="[() => !!mobileAppOptions?.mobile_app]" />
 
                                                 <StaticElement name="mobile_app_devices"
-                                                    :conditions="[() => !!mobileAppOptions?.mobile_app && mobileAppOptions?.mobile_app?.status == 1]">
+                                                    :conditions="[() => hasAppCapability('devices') && mobileAppOptions?.mobile_app?.status == 1]">
                                                     <div class="mt-5">
                                                         <h3 class="text-sm font-semibold text-gray-900">{{ $t('Mobile App Devices') }}</h3>
                                                         <div v-if="ringotelUser?.devices?.length"
@@ -1659,6 +1660,7 @@
                                                 <GroupElement name="container_mobile_app" />
 
                                                 <ButtonElement name="submit_mobile_app" :button-label="$t('Save')"
+                                                    :conditions="[() => hasAppCapability('connections')]"
                                                     :submits="true" align="right" />
 
 
@@ -1917,6 +1919,7 @@
                                                 }" :conditions="[() => options.permissions.extension_accountcode]" />
 
                                                 <ToggleElement name="exclude_from_ringotel_stale_users"
+                                                    :conditions="[() => mobileAppOptions ? hasAppCapability('stale_report') && !!mobileAppOptions.mobile_app : options.item.mobile_app?.provider === 'ringotel']"
                                                     :text="$t('Exclude this user from the App Stale Users report')"
                                                     :description="$t('If enabled, this user will not appear in the App Stale Users report, preventing them from being flagged as inactive.')" />
 
@@ -2128,6 +2131,7 @@ const showMobileAppStateMenu = ref(false)
 const recordedName = ref(props.options?.recorded_name)
 const hasCustomRecordedName = ref(Boolean(props.options?.has_custom_recorded_name))
 const availableGreetings = ref(null)
+const hasAppCapability = (name) => mobileAppOptions.value?.capabilities?.includes(name) === true
 const ringotelUser = computed(() => mobileAppOptions.value?.ringotel_user ?? null)
 const canChangeMobileAppState = computed(() => {
     const user = ringotelUser.value
@@ -2445,7 +2449,7 @@ const getMobileAppOptions = async () => {
     isMobileAppOptionsLoading.value = true
     mobileAppError.value = false
     showMobileAppStateMenu.value = false
-    axios.post(props.options.routes.mobile_app_options,
+    return axios.post(props.options.routes.mobile_app_options,
         {
             extension_uuid: props.options.item.extension_uuid,
         }
@@ -2453,11 +2457,12 @@ const getMobileAppOptions = async () => {
         .then((response) => {
             mobileAppOptions.value = response.data;
             // console.log(mobileAppOptions.value);
-            form$.value.el$('mobile_app_connection').update(mobileAppOptions?.value?.connections[0]?.id)
+            form$.value.el$('mobile_app_connection')?.update(mobileAppOptions.value.connections?.[0]?.id ?? null)
 
         }).catch((error) => {
             emit('error', error)
-            mobileAppError.value = error?.response?.data?.errors?.error[0] ?? null
+            mobileAppOptions.value = null
+            mobileAppError.value = Object.values(error.response?.data?.errors ?? {}).flat()[0] ?? error.response?.data?.message ?? trans('Unable to load mobile app settings.')
         }).finally(() => {
             isMobileAppOptionsLoading.value = false
         });
@@ -2520,8 +2525,13 @@ const handleMobileAppDeviceDeleteClick = async (device) => {
 }
 
 const handleMobileAppEnableButtonClick = async () => {
-    creatingInitiated.value = true
     mobileAppContactOnly.value = false
+    if (hasAppCapability('connections')) {
+        creatingInitiated.value = true
+        return
+    }
+
+    await handleMobileAppSubmitButtonClick()
 }
 
 const handleMobileAppContactButtonClick = async () => {
@@ -2530,26 +2540,37 @@ const handleMobileAppContactButtonClick = async () => {
 }
 
 const handleMobileAppSubmitButtonClick = async () => {
+    if (isMobileAppLoading.submit || !mobileAppOptions.value || mobileAppOptions.value.mobile_app) return
+
+    const provider = mobileAppOptions.value.provider
+    const contactOnly = mobileAppContactOnly.value
+    const connection = hasAppCapability('connections') ? form$.value.el$('mobile_app_connection')?.value : null
+    form$.value.el$('mobile_app_connection')?.messageBag.clear()
+    mobileAppError.value = false
     isMobileAppLoading.submit = true
     try {
         await saveExtensionBeforeMobileAppAction()
 
         const response = await axios.post(props.options.routes.create_mobile_app, {
             extension_uuid: props.options.item.extension_uuid,
-            connection: form$.value.el$('mobile_app_connection').value,
-            org_id: mobileAppOptions.value.org_id,
-            app_domain: mobileAppOptions.value.app_domain,
-            status: mobileAppContactOnly.value ? -1 : 1,
+            ...(connection ? { connection } : {}),
+            provider,
+            status: contactOnly ? -1 : 1,
         })
 
-        if (!mobileAppContactOnly.value) {
+        if (!contactOnly) {
             mobileApp.value = response.data;
         }
 
-        getMobileAppOptions()
+        emit('success', 'success', response.data.messages)
+        await getMobileAppOptions()
         creatingInitiated.value = false
         emit('refresh-data')
     } catch (error) {
+        const errors = error.response?.data?.errors ?? {}
+        if (error.response?.data?.errors && form$.value) handleResponse(error.response, form$.value)
+        if (errors.connection) form$.value?.el$('mobile_app_connection')?.messageBag.append(errors.connection[0])
+        mobileAppError.value = Object.values(errors).flat()[0] ?? error.response?.data?.message
         emit('error', error)
     } finally {
         isMobileAppLoading.submit = false
@@ -2560,9 +2581,7 @@ const handleMobileAppRemoveButtonClick = async () => {
     isMobileAppLoading.remove = true
     try {
         const response = await axios.post(props.options.routes.delete_mobile_app, {
-            mobile_app_user_uuid: mobileAppOptions?.value?.mobile_app?.mobile_app_user_uuid,
-            org_id: mobileAppOptions?.value?.mobile_app?.org_id,
-            user_id: mobileAppOptions?.value?.mobile_app?.user_id
+            mobile_app_user_uuid: mobileAppOptions.value.mobile_app.mobile_app_user_uuid,
         })
 
         emit('success', 'success', response.data.messages);
@@ -2585,8 +2604,7 @@ const handleMobileAppResetButtonClick = async () => {
 
         const response = await axios.post(props.options.routes.reset_mobile_app, {
             extension_uuid: props.options.item.extension_uuid,
-            org_id: mobileAppOptions?.value?.mobile_app?.org_id,
-            user_id: mobileAppOptions?.value?.mobile_app?.user_id
+            mobile_app_user_uuid: mobileAppOptions.value.mobile_app.mobile_app_user_uuid,
         })
 
         mobileApp.value = response.data;
@@ -2608,10 +2626,7 @@ const handleMobileAppDeactivateButtonClick = async () => {
     try {
         const response = await axios.post(props.options.routes.deactivate_mobile_app, {
             mobile_app_user_uuid: mobileAppOptions?.value?.mobile_app?.mobile_app_user_uuid,
-            ext: props.options.item.extension,
-            org_id: mobileAppOptions?.value?.mobile_app?.org_id,
-            conn_id: mobileAppOptions?.value?.mobile_app?.conn_id,
-            user_id: mobileAppOptions?.value?.mobile_app?.user_id
+
         })
 
         emit('success', 'success', response.data.messages);
@@ -2635,8 +2650,7 @@ const handleMobileAppActivateButtonClick = async () => {
 
         const response = await axios.post(props.options.routes.activate_mobile_app, {
             extension_uuid: props.options.item.extension_uuid,
-            org_id: mobileAppOptions?.value?.mobile_app?.org_id,
-            user_id: mobileAppOptions?.value?.mobile_app?.user_id
+            mobile_app_user_uuid: mobileAppOptions.value.mobile_app.mobile_app_user_uuid,
         })
 
         mobileApp.value = response.data;

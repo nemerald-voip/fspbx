@@ -201,7 +201,7 @@ class BusinessHoursController extends Controller
                         /** @var \Illuminate\Support\Collection $group */
                         $first = $group->first();
 
-                        // restore weekdays 1–7 → 0–6
+                        // The form expects FreeSWITCH weekday numbers as strings (1=Sun … 7=Sat).
                         $weekdays = $group
                             ->pluck('day_of_week')
                             ->map(fn($dow) => (string) $dow)
@@ -342,7 +342,7 @@ class BusinessHoursController extends Controller
                 $end   = Carbon::createFromFormat('h:i a', $slot['time_to'])->format('H:i:s');
 
                 foreach ($slot['weekdays'] as $wd) {
-                    $dow = intval($wd) === 0 ? 7 : intval($wd); // 1=Mon…7=Sun
+                    $dow = intval($wd) === 0 ? 7 : intval($wd); // FreeSWITCH wday (1=Sun … 7=Sat)
 
                     $periodData = [
                         'day_of_week' => $dow,
@@ -538,7 +538,7 @@ class BusinessHoursController extends Controller
                     ->format('H:i:s');
 
                 foreach ($slot['weekdays'] as $wd) {
-                    $dow = intval($wd) === 0 ? 7 : intval($wd); // 1=Mon…7=Sun
+                    $dow = intval($wd) === 0 ? 7 : intval($wd); // FreeSWITCH wday (1=Sun … 7=Sat)
 
                     $periodData = [
                         'day_of_week' => $dow,

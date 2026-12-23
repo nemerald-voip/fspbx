@@ -24,32 +24,44 @@ class CallHistoryInstallationTest extends TestCase
         ]);
     }
 
-    public function test_switch_defaults_preserve_existing_values_and_country_fallbacks(): void
+    public function test_fresh_switch_variables_use_xml_defaults_without_default_settings(): void
+    {
+        app(InstallSchema::class)->ensureSwitchVariablesSchema();
+        $this->seed(SwitchVariablesSeeder::class);
+
+        foreach ([
+            'default_country' => 'US',
+            'default_countrycode' => '1',
+            'default_exitcode' => '011',
+            'media_timeout' => '1800000',
+            'media_hold_timeout' => '3600000',
+        ] as $name => $value) {
+            $this->assertDatabaseHas('v_vars', [
+                'var_category' => 'Defaults', 'var_name' => $name, 'var_value' => $value, 'var_enabled' => 'true',
+            ]);
+        }
+    }
+
+    public function test_switch_defaults_preserve_custom_values_and_leave_removed_variables_absent_on_retry(): void
     {
         $schema = app(InstallSchema::class);
         $schema->ensureSwitchVariablesSchema();
-        DB::statement('CREATE TABLE v_default_settings (default_setting_category, default_setting_subcategory, default_setting_name, default_setting_value, default_setting_enabled)');
-        DB::table('v_default_settings')->insert([
-            'default_setting_category' => 'domain', 'default_setting_subcategory' => 'country',
-            'default_setting_name' => 'iso_code', 'default_setting_value' => 'GB', 'default_setting_enabled' => 'true',
-        ]);
         $customUuid = (string) Str::uuid();
         DB::table('v_vars')->insert([
             'var_uuid' => $customUuid, 'var_category' => 'Defaults',
             'var_name' => 'default_country', 'var_value' => 'GB', 'var_enabled' => 'false',
         ]);
-        $seed = new SwitchVariablesSeeder();
-        $seed->run();
+        $this->seed(SwitchVariablesSeeder::class);
+        $this->assertSame(1, DB::table('v_vars')->where('var_name', 'default_country')->count());
+        $this->assertSame(1, DB::table('v_vars')->where('var_name', 'default_exitcode')->delete());
         $count = DB::table('v_vars')->count();
-        $this->assertGreaterThan(3, $count);
-        $this->assertDatabaseHas('v_vars', ['var_name' => 'media_timeout', 'var_value' => '1800000', 'var_enabled' => 'true']);
-        $this->assertDatabaseHas('v_vars', ['var_name' => 'media_hold_timeout', 'var_value' => '3600000', 'var_enabled' => 'true']);
-        DB::table('v_vars')->where('var_name', 'default_exitcode')->delete();
+
         $schema->ensureSwitchVariablesSchema();
-        $seed->run();
-        $this->assertSame($count, DB::table('v_vars')->count());
+        $this->seed(SwitchVariablesSeeder::class);
+
+        $this->assertDatabaseCount('v_vars', $count);
         $this->assertDatabaseHas('v_vars', ['var_uuid' => $customUuid, 'var_value' => 'GB', 'var_enabled' => 'false']);
-        $this->assertDatabaseHas('v_vars', ['var_name' => 'default_exitcode', 'var_value' => '00']);
+        $this->assertDatabaseMissing('v_vars', ['var_name' => 'default_exitcode']);
     }
 
     public function test_update_233_rolls_back_both_defaults_and_continues_if_one_cannot_be_saved(): void

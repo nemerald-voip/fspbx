@@ -29,7 +29,7 @@ Suppose two people answer Sales calls. You can ring both desks together, or give
 
 ## Send unanswered calls to voicemail
 
-On **Settings**, find **When no one in ring group answers**. Set **Choose Action** to **Voicemail**, select the mailbox that should receive Sales messages as the **Target**, and click **Save**. Choose a mailbox your team checks. [Set up and test a mailbox](../04-getting-started/06-voicemail-basics.md)
+On **Settings**, find **When no one in ring group answers**. Set **Choose Action** to **Voicemail**, select the mailbox that should receive Sales messages as the **Target**, and click **Save**. Choose a mailbox your team checks. [Set up and test a mailbox](../04-getting-started/08-voicemail-basics.md)
 
 ## Test the group and send callers to it
 

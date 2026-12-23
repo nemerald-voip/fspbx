@@ -128,7 +128,7 @@ class UpdateExtensionRequest extends FormRequest
                 'example' => '1001',
             ],
             'directory_first_name' => [
-                'description' => 'Omit to keep the current first name. A public-context gateway port can clear both names to preserve the caller name from the line.',
+                'description' => 'Omit to keep the current first name. Send `null` to clear it.',
                 'example' => 'Front',
             ],
             'directory_last_name' => [

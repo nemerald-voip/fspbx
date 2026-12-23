@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Commands\Updates\Update097;
 use App\Console\Commands\Updates\Update101;
 use App\Console\Commands\Updates\Update102;
 use App\Console\Commands\Updates\Update110;
@@ -13,7 +12,6 @@ use App\Console\Commands\Updates\Update114;
 use App\Console\Commands\Updates\Update120;
 use App\Console\Commands\Updates\Update121;
 use App\Console\Commands\Updates\Update131;
-use App\Console\Commands\Updates\Update140;
 use App\Console\Commands\Updates\Update145;
 use App\Console\Commands\Updates\Update150;
 use App\Console\Commands\Updates\Update160;
@@ -37,7 +35,6 @@ use App\Console\Commands\Updates\Update178;
 use App\Console\Commands\Updates\Update179;
 use App\Console\Commands\Updates\Update180;
 use App\Console\Commands\Updates\Update181;
-use App\Console\Commands\Updates\Update182;
 use App\Console\Commands\Updates\Update183;
 use App\Console\Commands\Updates\Update184;
 use App\Console\Commands\Updates\Update185;
@@ -60,8 +57,6 @@ use App\Console\Commands\Updates\Update204;
 use App\Console\Commands\Updates\Update205;
 use App\Console\Commands\Updates\Update206;
 use App\Console\Commands\Updates\Update207;
-use App\Console\Commands\Updates\Update208;
-use App\Console\Commands\Updates\Update209;
 use App\Console\Commands\Updates\Update210;
 use App\Console\Commands\Updates\Update211;
 use App\Console\Commands\Updates\Update212;
@@ -75,6 +70,7 @@ use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
 use App\Console\Commands\Updates\Update236;
 use App\Console\Commands\Updates\Update238;
+use App\Console\Commands\Updates\Update239;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0925;
@@ -159,8 +155,6 @@ class UpdateApp extends Command
 
         // Define version-specific steps using an array
         $updateSteps = [
-            '0.9.7' => Update097::class,
-            '0.9.11' => Update097::class,
             '0.9.17' => Update0917::class,
             '0.9.18' => Update0918::class,
             '0.9.25' => Update0925::class,
@@ -185,7 +179,6 @@ class UpdateApp extends Command
             '1.2.0' => Update120::class,
             '1.2.1' => Update121::class,
             '1.3.1' => Update131::class,
-            '1.4.0' => Update140::class,
             '1.4.5' => Update145::class,
             '1.5.0' => Update150::class,
             '1.6.0' => Update160::class,
@@ -209,7 +202,6 @@ class UpdateApp extends Command
             '1.7.9' => Update179::class,
             '1.8.0' => Update180::class,
             '1.8.1' => Update181::class,
-            '1.8.2' => Update182::class,
             '1.8.3' => Update183::class,
             '1.8.4' => Update184::class,
             '1.8.5' => Update185::class,
@@ -232,8 +224,6 @@ class UpdateApp extends Command
             '2.0.5' => Update205::class,
             '2.0.6' => Update206::class,
             '2.0.7' => Update207::class,
-            '2.0.8' => Update208::class,
-            '2.0.9' => Update209::class,
             '2.1.0' => Update210::class,
             '2.1.1' => Update211::class,
             '2.1.2' => Update212::class,
@@ -247,16 +237,47 @@ class UpdateApp extends Command
             '2.3.5' => Update235::class,
             '2.3.6' => Update236::class,
             '2.3.8' => Update238::class,
+            '2.3.9' => Update239::class,
             // Add more versions as needed
         ];
 
         $frameworkUpgraded = getenv('FSPBX_LARAVEL_11_UPGRADE') === '1';
+        $afterRouteCache = [];
+        $supervisorProgramsToInstall = [];
         $supervisorProgramsToRestart = $frameworkUpgraded
             ? self::PHP_SUPERVISOR_PROGRAMS
             : [];
 
         foreach ($updateSteps as $version => $updateClass) {
-            if (version_compare($currentVersion, $version, '<') && version_compare($version, $downloadedVersion, '<=')) {
+            if (version_compare($version, $downloadedVersion, '>')) {
+                continue;
+            }
+
+            $upgrading = version_compare($currentVersion, $version, '<');
+            if (method_exists($updateClass, 'afterRouteCache')) {
+                $pending = storage_path("framework/update-{$version}-routes.pending");
+                if ($upgrading && ! @touch($pending)) {
+                    $this->warn("Could not save the route update retry flag at {$pending}.");
+                }
+                if ($upgrading || is_file($pending)) {
+                    $afterRouteCache[$updateClass] = $pending;
+                }
+            }
+            // The version is saved before Composer and the cache rebuild.
+            // Keep a local retry flag until Supervisor confirms the new worker.
+            if (method_exists($updateClass, 'getSupervisorProgramsToInstall')) {
+                foreach (app($updateClass)->getSupervisorProgramsToInstall() as $program) {
+                    $pending = storage_path("framework/{$program}.pending");
+                    if ($upgrading && ! @touch($pending)) {
+                        $this->warn("Could not save the retry flag at {$pending}. Continuing with the Supervisor installation.");
+                    }
+                    if ($upgrading || is_file($pending)) {
+                        $supervisorProgramsToInstall[$program] = $pending;
+                    }
+                }
+            }
+
+            if ($upgrading) {
                 $this->info("Applying update steps for version $version...");
                 // Create instance of the class and call the apply() method
                 $updateInstance = app($updateClass);
@@ -308,6 +329,25 @@ class UpdateApp extends Command
         }
 
         $this->executeCommand('php artisan route:cache');
+        foreach ($afterRouteCache as $updateClass => $pending) {
+            // A host configuration failure must not stop the remaining update steps.
+            try {
+                $activated = app($updateClass)->afterRouteCache();
+            } catch (\Throwable $error) {
+                $activated = false;
+                $this->warn('Could not activate Laravel provisioning. '.$error->getMessage());
+            }
+            if (! $activated) {
+                $this->warn('Nginx provisioning update incomplete. Continuing the application update.');
+                if (is_file($pending)) {
+                    $this->warn('Resolve the nginx warning and rerun php artisan app:update to retry.');
+                }
+                continue;
+            }
+            if (is_file($pending) && ! @unlink($pending)) {
+                $this->warn("Could not remove the completed route update flag at {$pending}.");
+            }
+        }
         $this->executeCommand('php artisan queue:restart');
         $this->runArtisanCommand('horizon:terminate');
 
@@ -334,7 +374,15 @@ class UpdateApp extends Command
         $this->changeDirectoryOwnership($currentDirectory);
 
         $modulePrograms = app(\App\Services\ProFeaturesService::class)->getSupervisorProgramsToRestart();
-        $supervisorProgramsToRestart = array_merge($supervisorProgramsToRestart, $modulePrograms);
+        // Installation handles the restart, including requests from earlier
+        // releases. Never fall back to restarting a stale definition on failure.
+        foreach ($supervisorProgramsToInstall as $program => $pending) {
+            $this->installSupervisorProgram($program, $pending);
+        }
+        $supervisorProgramsToRestart = array_diff(
+            array_merge($supervisorProgramsToRestart, $modulePrograms),
+            array_keys($supervisorProgramsToInstall)
+        );
         if (!empty($supervisorProgramsToRestart)) {
             $this->restartSupervisorPrograms($supervisorProgramsToRestart);
         }
@@ -434,6 +482,49 @@ class UpdateApp extends Command
 
         // Execute the chown command
         $this->executeCommand("chown -R www-data:www-data $directory");
+    }
+
+    private function installSupervisorProgram(string $program, string $pending): void
+    {
+        $source = base_path("install/{$program}.conf");
+        $target = "/etc/supervisor/conf.d/{$program}.conf";
+        $this->info("Installing Supervisor program: {$program}");
+
+        try {
+            LaravelProcess::timeout(15)->run(['install', '-C', '-m', '0644', '-o', 'root', '-g', 'root', $source, $target])->throw();
+
+            // A targeted update rereads the files and automatically starts a
+            // new or changed autostart group. An unchanged group needs a restart.
+            $update = LaravelProcess::timeout(150)->run(['supervisorctl', 'update', $program])->throw();
+            if (! preg_match('/^'.preg_quote($program, '/').': (added|updated) process group$/m', $update->output())) {
+                LaravelProcess::timeout(150)->run(['supervisorctl', 'restart', $program])->throw();
+            }
+
+            // Supervisor can return from update before startsecs has elapsed.
+            $deadline = time() + 15;
+            do {
+                $status = LaravelProcess::timeout(15)->run(['supervisorctl', 'status', $program]);
+                [$name, $state] = array_pad(preg_split('/\s+/', trim($status->output()), 3), 2, '');
+                if ($name === $program && $state === 'RUNNING' && $status->successful()) {
+                    if (is_file($pending) && ! @unlink($pending)) {
+                        $this->warn("Remove {$pending} to prevent another restart on the next update.");
+                    }
+                    $this->info("Supervisor program {$program} is running.");
+                    return;
+                }
+                if ($state !== 'STARTING' || time() >= $deadline) {
+                    throw new \RuntimeException(trim($status->output().' '.$status->errorOutput()));
+                }
+                sleep(1);
+            } while (true);
+        } catch (\Throwable $exception) {
+            $this->warn("Could not activate Supervisor program {$program}; continuing the update. ".$exception->getMessage());
+            if (is_file($pending)) {
+                $this->warn('Fix the problem and rerun php artisan app:update as root to retry the Supervisor installation.');
+            } else {
+                $this->warn("Retry as root: install -m 0644 {$source} {$target} && supervisorctl update {$program} && supervisorctl restart {$program}");
+            }
+        }
     }
 
     protected function restartSupervisorPrograms(array $programs): void

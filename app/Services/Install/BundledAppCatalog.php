@@ -24,6 +24,7 @@ class BundledAppCatalog
             public_path('app/grandstream/app_config.php'),
             public_path('app/htek/app_config.php'),
             public_path('app/polycom/app_config.php'),
+            public_path('app/provision/app_config.php'),
             public_path('app/snom/app_config.php'),
             public_path('app/swissvoice/app_config.php'),
             public_path('app/yealink/app_config.php'),

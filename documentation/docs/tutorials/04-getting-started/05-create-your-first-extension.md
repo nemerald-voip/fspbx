@@ -7,78 +7,39 @@ sidebar_position: 5
 
 # Create Your First Extension
 
-Extensions are the core of your phone system --- they represent users or devices that can make and receive calls through FS PBX.\
-This guide walks you through setting up your **first working extension** so you can log in from a softphone or physical IP phone.
+An extension is an internal number you can assign to a person or a phone. In this example you'll create **100** for Reception and **101** for Alex so you can test calling before connecting a carrier.
 
-* * * * *
+## Add Reception
 
-🧩 Step 1 -- Log In to FS PBX
-----------------------------
+1. Select the **Tenant (aka Domain)** that will own the phones. For a new installation, follow [First Login and Your First Tenant (aka Domain)](01-first-login-and-your-first-account.md).
+2. Open **Accounts → Extensions** and click **Create**.
+3. On **Basic Info**, enter the following details.
 
-Log in to your FS PBX web dashboard using your admin account.
+   | Field | What to enter |
+   | --- | --- |
+   | **First Name** | Optional. Enter `Reception` for this example. |
+   | **Last Name** | Optional. Leave it blank for Reception. |
+   | **Extension** | Use `100` if available, or keep the suggested number. If you cannot edit it, use the assigned number in the following steps. |
+   | **Email** | The address for voicemail notifications, if needed. |
+   | **Description** | An optional note such as `Front desk`. |
 
-If you've just installed FS PBX, follow [First Login and Your First Account](/docs/getting-started/first-login-and-your-first-account/) to sign in with the generated credentials and create your business account.
+4. Click **Save**. The extension opens for editing.
 
-Once you’re logged in, **select an existing Domain** (tenant) from the Domain selector, or **create a new Domain** where the extension will be created.
+![Basic Info fields for a new extension](/img/screenshots/extension-basic-info.png)
 
-* * * * *
+Repeat the steps for **Alex** with a different available number, such as **101**. A [web user](10-users.md) is optional for someone who only needs to make calls.
 
-🧭 Step 2 -- Navigate to Extensions
-----------------------------------
+## Find the phone's sign-in details
 
-Click on the **Extensions** tile.
+Edit **100**, select **SIP Credentials**, and click **Show**. Copy the **Domain**, **Username** and **Password** for that phone. Each extension has its own SIP password.
 
-This page lists all existing extensions on your domain.\
-Click the **"Create"** button in the top right corner to create a new one.
+![Domain, username and password on the SIP Credentials tab](/img/screenshots/extension-sip-credentials.png)
 
-* * * * *
+The **Domain** is the Tenant's SIP realm. An extension in **Admin Domain** can use `admin.localhost` as its realm with a separate, reachable **SIP server** or **outbound proxy**.
 
-📋 Step 3 -- Basic Extension Information
----------------------------------------
+## Connect both phones
 
-Fill out the basic details:
+- For a software phone, follow [Register Your First Softphone](06-register-your-first-softphone.md).
+- For a supported desk phone, follow [Phone Provisioning](../06-phone-provisioning/01-overview.md).
 
-![Create new extension](/img/screenshots/extension-basic-info.png)
-
-Click **Save** when done.
-
-* * * * *
-
-
-📱 Step 4 -- Connect Your Device or Softphone
---------------------------------------------
-
-You can now connect to the PBX using any **SIP-compatible device or softphone**, such as **Zoiper**, **Groundwire**, or **Bria**.
-
-Open your extension in FS PBX and navigate to the **SIP Credentials** tab.\
-Here you'll find the information needed to register your device:
-
--   **Domain** -- Your FS PBX domain name (for example, `admin.localhost`)
-
--   **Username** -- Typically your extension number (e.g. `100`)
-
--   **SIP Password** -- Auto-generated password used for registration
-
-Enter these values into your softphone or desk phone's SIP account settings.\
-Once connected, the extension should show as **Registered** in FS PBX.
-
-![Extension SIP Credentials](/img/screenshots/extension-sip-credentials.png)
-
-* * * * *
-
-☑️ Step 5 -- Test Your Setup
----------------------------
-
-Once your device registers successfully, you should see the **green "Registered"** status under the extension list.
-
-To test:
-
-1.  Create a second extension (e.g. `101`)
-
-2.  Register it on another softphone
-
-3.  Try calling between them --- both should ring and connect instantly
-
-If the call connects, congratulations 🎉 --- your first extension is ready to use!
-
-Next, follow [Voicemail Basics](/docs/getting-started/voicemail-basics/) to enable the mailbox, set its password, record a greeting, and test message delivery.
+On **Extensions**, click the green device count beside each extension to [check its registration](07-understanding-registrations.md). Call **101** from **100**, answer and speak in both directions. Then call **100** from **101**. Once that works, continue with [Voicemail Basics](08-voicemail-basics.md).

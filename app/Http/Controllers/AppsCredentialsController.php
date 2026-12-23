@@ -6,7 +6,9 @@ use Inertia\Inertia;
 use Illuminate\Http\Request;
 use App\Models\MobileAppUsers;
 use Illuminate\Support\Facades\Crypt;
-use App\Services\RingotelApiService;
+use App\Services\MobileApps\MobileAppCredentials;
+use App\Services\MobileApps\MobileAppProviderRegistry;
+use Illuminate\Support\Facades\Cache;
 use App\Models\MobileAppPasswordResetLinks;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
@@ -32,80 +34,53 @@ class AppsCredentialsController extends Controller
             ->header('Cache-Control', 'no-store, private');
     }
 
-    /**
-     * Show the credentials view.
-     *
-     * @param  Request  $request
-     * @return \Inertia\Response
-     */
-    public function getPasswordByToken(Request $request): \Inertia\Response
+    private function resolveLink(string $token): array
     {
-        $appCredentials = MobileAppPasswordResetLinks::where('token', $request->token)->first();
+        $link = MobileAppPasswordResetLinks::where('token', $token)->first();
+        abort_unless($link && $link->extension_uuid, 403);
+        $extension = $link->extension()->firstOrFail();
+        $rows = MobileAppUsers::where('domain_uuid', $extension->domain_uuid)
+            ->where('extension_uuid', $link->extension_uuid)
+            ->when($link->mobile_app_user_uuid, fn ($query, $id) => $query->whereKey($id))
+            ->limit(2)->get();
+        $user = $rows->first();
+        // Legacy links only identify the extension. Never redirect one to a replacement user.
+        abort_unless($rows->count() === 1 && (int) $user->status === 1
+            && ($link->mobile_app_user_uuid || ($user->isRingotel() && $user->created_at
+                && $link->created_at && $user->created_at->lte($link->created_at))), 403);
 
-        // If reset password link not found throw an error
-        if (!$appCredentials) {
-            abort(403, __('The link does not exist or expired. Contact your administrator'));
-        }
-
-        $extension = $appCredentials->extension()->first();
-
-        return Inertia::render(
-            'Auth/MobileAppGetPassword',
-            [
-                'display_name' => $extension->effective_caller_id_name,
-                'domain' => $appCredentials->domain,
-                'username' => $extension->extension,
-                'extension' => $extension->extension,
-                'routes' => [
-                    'retrieve_password' => route('appsRetrievePasswordByToken', $request->token),
-                ]
-            ]
-        );
+        return [$link, $extension, $user];
     }
 
-    /**
-     * Attempt to retrieve the mobile app password.
-     *
-     * @param  Request  $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function retrievePasswordByToken(Request $request, RingotelApiService $ringotelApiService): \Illuminate\Http\JsonResponse
+    public function getPasswordByToken(Request $request): \Inertia\Response
     {
-        try {
-            $appCredentials = MobileAppPasswordResetLinks::where('token', $request->token)->first();
+        [$link, $extension, $user] = $this->resolveLink($request->route('token'));
+        $login = app(MobileAppProviderRegistry::class)->driver($user->provider)->login($user, $extension->extension);
 
-            // If reset password link not found throw an error
-            if (!$appCredentials) {
-                abort(403, __('The link does not exist or expired. Contact your administrator'));
-            }
+        return Inertia::render('Auth/MobileAppGetPassword', $login + [
+            'display_name' => $extension->effective_caller_id_name,
+            'domain' => $link->domain,
+            'extension' => $extension->extension,
+            'routes' => ['retrieve_password' => route('appsRetrievePasswordByToken', $link->token)],
+        ]);
+    }
 
-            $appUser = MobileAppUsers::where('extension_uuid', $appCredentials->extension_uuid)->first();
+    public function retrievePasswordByToken(Request $request, MobileAppProviderRegistry $providers,
+        MobileAppCredentials $credentials): \Illuminate\Http\JsonResponse
+    {
+        $token = $request->route('token');
+        [, $extension] = $this->resolveLink($token);
 
-            $params = [
-                'org_id' => $appUser->org_id,
-                'user_id' => $appUser->user_id,
-                'noemail' => true,
-            ];
-
-            // Send request to reset password
-            $user = $ringotelApiService->resetPassword($params);
-
-            $qrcode = QrCode::format('png')->generate('{"domain":"' . $user['domain'] .
-                '","username":"' . $user['username'] . '","password":"' .  $user['password'] . '"}');
-
-            MobileAppPasswordResetLinks::where('token', $request->token)->delete();
+        return Cache::lock("mobile-app:domain:{$extension->domain_uuid}", 120)->block(5, function () use ($token, $providers, $credentials) {
+            [$link, $extension, $user] = $this->resolveLink($token);
+            $result = $providers->driver($user->provider)->reset($user, $extension->extension);
+            abort_if(empty($result['password']), 502);
+            $link->delete();
 
             return response()->json([
-                'qrcode' => ($qrcode != "") ? base64_encode($qrcode) : null,
-                'password' => $user['password']
-            ]);
-        } catch (\Exception $e) {
-            logger('AppsCredentialsController@retrievePasswordByToken error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-            // Handle any other exception that may occur
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Failed to retrieve credentials')]]
-            ], 500);
-        }
+                'qrcode' => $credentials->qr($user, $result),
+                'password' => $result['password'],
+            ])->header('Cache-Control', 'no-store, private');
+        });
     }
 }

@@ -2,23 +2,24 @@
 
 namespace App\Services;
 
-use fpdi;
-use TCPDF_FONTS;
+use App\Jobs\SendFaxFailedNotification;
+use App\Jobs\SendFaxInTransitNotification;
 use App\Jobs\SendFaxJob;
+use App\Jobs\SendFaxNotificationToSlack;
+use App\Models\DefaultSettings;
 use App\Models\Faxes;
 use App\Models\OutboundFax;
-use Illuminate\Support\Str;
-use App\Models\DefaultSettings;
-use Illuminate\Support\Facades\Log;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Dompdf\Dompdf;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Cache;
-use Symfony\Component\Process\Process;
-use App\Jobs\SendFaxFailedNotification;
-use Illuminate\Support\Facades\Storage;
-use App\Jobs\SendFaxNotificationToSlack;
-use libphonenumber\NumberParseException;
-use App\Jobs\SendFaxInTransitNotification;
 use Illuminate\Process\Exceptions\ProcessFailedException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use libphonenumber\NumberParseException;
+use Symfony\Component\Process\Process;
 
 class FaxSendService
 {
@@ -475,10 +476,12 @@ class FaxSendService
 
 
 
-        // Generate cover page if needed (stub: integrate your generator here)
+        // Prepend the cover to the converted attachments.
         if ($fax_cover) {
             $coverPdf = "{$temp_dir}/{$fax_instance_uuid}_cover.pdf";
             $coverTif = "{$temp_dir}/{$fax_instance_uuid}_cover.tif";
+            // Match the outbound fax source. The payload's "from" is the notification email.
+            $payload['fax_caller_id_number'] = $faxServer->fax_caller_id_number ?? '';
             $this->generateFaxCoverPage($payload, $coverPdf);
 
             if (file_exists($coverPdf)) {
@@ -640,119 +643,54 @@ class FaxSendService
         }
     }
 
-    public function generateFaxCoverPage(array $payload, string $pdfPath)
+    public function generateFaxCoverPage(array $payload, string $pdfPath): void
     {
-        $page_width = $payload['page_width'] ?? 8.5;
-        $page_height = $payload['page_height'] ?? 11;
-        $fax_header = $payload['fax_header'] ?? '';
-        $fax_footer = $payload['fax_footer'] ?? '';
-        $fax_cover_font = $payload['fax_cover_font'] ?? '';
-        $fax_message = $payload['body'] ?? '';
-        $fax_destination = $payload['fax_destination'] ?? '';
-        $fax_caller_id_number = $payload['from'] ?? '';
+        $pdf = Pdf::setOption([
+            'isRemoteEnabled' => false,
+            'isPhpEnabled' => false,
+            'isJavascriptEnabled' => false,
+            'isFontSubsettingEnabled' => true,
+        ]);
 
-        $pdf_font = '';
+        // Use the same dimensions as the TIFF conversion, including the configured A4 size.
+        $pdf->setPaper([0, 0, 72 * ($payload['page_width'] ?? 8.5), 72 * ($payload['page_height'] ?? 11)]);
+        $pdf->loadView('fax.cover', [
+            'font' => $this->coverFont($pdf->getDomPDF(), trim($payload['fax_cover_font'] ?? '')),
+            'header' => $payload['fax_header'] ?? '',
+            'recipient' => $payload['fax_destination'] ?? '',
+            'callerIdNumber' => trim($payload['fax_caller_id_number'] ?? ''),
+            'message' => $payload['body'] ?? '',
+            'footer' => $payload['fax_footer'] ?? '',
+        ])->save($pdfPath);
+    }
 
-        // Initialize PDF
-        $pdf = new FPDI('P', 'in');
-        $pdf->SetAutoPageBreak(false);
-        if (method_exists($pdf, 'setPrintHeader')) $pdf->setPrintHeader(false);
-        if (method_exists($pdf, 'setPrintFooter')) $pdf->setPrintFooter(false);
-        $pdf->SetMargins(0, 0, 0, true);
+    private function coverFont(Dompdf $renderer, string $setting): string
+    {
+        $metrics = $renderer->getFontMetrics();
+        $name = strtolower($setting);
 
-        if (!empty($fax_cover_font)) {
-            if (substr($fax_cover_font, -4) == '.ttf') {
-                $pdf_font = TCPDF_FONTS::addTTFfont($fax_cover_font);
-            } else {
-                $pdf_font = $fax_cover_font;
+        if (str_ends_with($name, '.ttf')) {
+            // Register only a local font configured by the administrator, never a URL from the message.
+            $path = realpath($setting);
+            if ($path && is_file($path) && is_readable($path) && str_ends_with(strtolower($path), '.ttf')) {
+                $options = $renderer->getOptions();
+                File::ensureDirectoryExists($options->getFontDir());
+                $options->setChroot([$path]);
+                $family = 'fax-' . md5($path . filemtime($path));
+                if ($metrics->registerFont(['family' => $family, 'weight' => 'normal', 'style' => 'normal'], 'file://' . $path)) {
+                    return $family;
+                }
             }
         }
-        if (!$pdf_font) {
-            $pdf_font = 'times';
-        }
 
-        // Add blank page
-        $pdf->AddPage('P', array($page_width, $page_height));
-        $x = 0;
-        $y = 0;
-
-        // Header
-        $pdf->SetXY($x + 0.5, $y + 0.4);
-        if ($fax_header !== '') {
-            $pdf->SetLeftMargin(0.5);
-            $pdf->SetFont($pdf_font, "", 10);
-            $pdf->Write(0.3, $fax_header);
-        }
-
-        // Cover title
-        $pdf->SetTextColor(0, 0, 0);
-        $pdf->SetFont($pdf_font, "B", 55);
-        $pdf->SetXY($x + 4.55, $y + 0.25);
-        $pdf->Cell($x + 3.50, $y + 0.4, "Fax", 0, 0, 'R', false, null, 0, false, 'T', 'T');
-        $pdf->SetFont($pdf_font, "", 12);
-        if (method_exists($pdf, 'SetFontSpacing')) $pdf->SetFontSpacing(0.0425);
-        $pdf->SetXY($x + 4.55, $y + 1.0);
-        $pdf->Cell($x + 3.50, $y + 0.4, "Cover Page", 0, 0, 'R', false, null, 0, false, 'T', 'T');
-        if (method_exists($pdf, 'SetFontSpacing')) $pdf->SetFontSpacing(0);
-
-        // Field labels
-        $pdf->SetFont($pdf_font, "B", 12);
-        if ($fax_destination !== '') {
-            $pdf->Text($x + 0.5, $y + 2.0, "To:");
-        }
-        if ($fax_caller_id_number !== '') {
-            $pdf->Text($x + 0.5, $y + 2.3, "From:");
-        }
-
-        // Field values
-        $pdf->SetFont($pdf_font, "", 12);
-        $pdf->SetXY($x + 2.0, $y + 1.95);
-        if ($fax_destination !== '') {
-            $pdf->Write(0.3, $fax_destination);
-        }
-        $pdf->SetXY($x + 2.0, $y + 2.25);
-        if ($fax_caller_id_number !== '') {
-            $pdf->Write(0.3, $fax_caller_id_number);
-        }
-
-        // Message
-        $pdf->SetAutoPageBreak(true, 0.6);
-        $pdf->SetTopMargin(0.6);
-        $pdf->SetFont($pdf_font, "", 12);
-        $pdf->SetXY($x + 0.75, $y + 3.65);
-        $pdf->MultiCell(7, 5.40, $fax_message . " ", 0, 'L', false);
-
-        $pages = $pdf->getNumPages();
-        if ($pages > 1) {
-            $yn = $pdf->GetY();
-            $pdf->setPage(1, 0);
-            $pdf->Rect($x + 0.5, $y + 3.4, 7.5, $page_height - 3.9, 'D');
-            for ($n = 2; $n < $pages; $n++) {
-                $pdf->setPage($n, 0);
-                $pdf->Rect($x + 0.5, $y + 0.5, 7.5, $page_height - 1, 'D');
-            }
-            $pdf->setPage($pages, 0);
-            $pdf->Rect($x + 0.5, 0.5, 7.5, $yn, 'D');
-            $y = $yn;
-            unset($yn);
-        } else {
-            $pdf->Rect($x + 0.5, $y + 3.4, 7.5, 6.25, 'D');
-            $y = $pdf->GetY();
-        }
-
-        // Footer
-        if ($fax_footer !== '') {
-            $pdf->SetAutoPageBreak(true, 0.6);
-            $pdf->SetTopMargin(0.6);
-            $pdf->SetFont("helvetica", "", 8);
-            $pdf->SetXY($x + 0.5, $y + 0.6);
-            $pdf->MultiCell(7.5, 0.75, $fax_footer, 0, 'C', false);
-        }
-        $pdf->SetAutoPageBreak(false);
-        $pdf->SetTopMargin(0);
-
-        // Save cover PDF
-        $pdf->Output($pdfPath, "F");
+        // Older fax settings use compact family names such as dejavusansmono.
+        return match ($name) {
+            'dejavusansmono', 'freemono' => 'DejaVu Sans Mono',
+            'dejavuserif', 'dejavuserifcondensed', 'freeserif' => 'DejaVu Serif',
+            default => preg_match('/^[a-z0-9 -]+$/', $name) && isset($metrics->getFontFamilies()[$name])
+                ? $name
+                : 'DejaVu Sans',
+        };
     }
 
     /**

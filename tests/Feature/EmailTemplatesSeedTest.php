@@ -112,17 +112,17 @@ class EmailTemplatesSeedTest extends TestCase
         $output = new BufferedOutput();
         $this->assertSame(0, Artisan::call('email:templates:seed', [], $output));
         $this->assertSame(
-            'Email template seed complete. Inserted: 115, Updated: 0, Skipped: 0, Failed: 0.',
+            'Email template seed complete. Inserted: 120, Updated: 0, Skipped: 0, Failed: 0.',
             trim($output->fetch())
         );
         foreach (['en-us', 'ru', 'fr', 'es-419', 'pt-br'] as $language) {
-            $this->assertSame(23, EmailTemplate::where('template_language', $language)->count());
+            $this->assertSame(24, EmailTemplate::where('template_language', $language)->count());
         }
         $before = DB::table('email_templates')->orderBy('email_template_uuid')->get()->toJson();
 
         $this->assertSame(0, Artisan::call('email:templates:seed', [], $output));
         $this->assertSame(
-            'Email template seed complete. Inserted: 0, Updated: 0, Skipped: 115, Failed: 0.',
+            'Email template seed complete. Inserted: 0, Updated: 0, Skipped: 120, Failed: 0.',
             trim($output->fetch())
         );
         $this->assertSame($before, DB::table('email_templates')->orderBy('email_template_uuid')->get()->toJson());

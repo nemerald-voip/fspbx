@@ -5,11 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Domain;
 use App\Models\Extensions;
 use App\Models\Voicemails;
-use App\Jobs\DeleteAppUser;
+use App\Services\MobileApps\MobileAppService;
 use App\Models\FusionCache;
-use App\Jobs\SuspendAppUser;
 use Illuminate\Http\Request;
-use App\Jobs\UpdateAppSettings;
 use App\Exceptions\ApiException;
 use App\Data\Api\V1\ExtensionData;
 use App\Data\Api\V1\ExtensionSipCredentialsData;
@@ -658,8 +656,8 @@ class ExtensionController extends Controller
     /**
      * Create an extension
      *
-     * Create an extension in the selected account. Provide the extension number,
-     * the first name to display in the directory, and whether to create a voicemail box.
+     * Provide the extension number and choose whether to create a voicemail box.
+     * First and last names are optional.
      *
      * Requires access to the account and the `extension_add` permission.
      *
@@ -1077,6 +1075,7 @@ class ExtensionController extends Controller
                     $q->where('domain_uuid', $domain_uuid)->select([
                         'mobile_app_user_uuid',
                         'extension_uuid',
+                        'provider',
                         'org_id',
                         'conn_id',
                         'user_id',
@@ -1127,13 +1126,6 @@ class ExtensionController extends Controller
         $first = array_key_exists('directory_first_name', $inputs)
             ? (string) $inputs['directory_first_name']
             : (string) ($extension->directory_first_name ?? '');
-
-        if ($first === '' && ($inputs['user_context'] ?? $oldContext) !== 'public'
-            && (array_key_exists('directory_first_name', $inputs) || isset($inputs['user_context']))) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'directory_first_name' => [__('The first name field is required.')],
-            ]);
-        }
 
         $last = array_key_exists('directory_last_name', $inputs)
             ? (string) ($inputs['directory_last_name'] ?? '')
@@ -1384,36 +1376,14 @@ class ExtensionController extends Controller
 
                 // 4) Mobile app update + jobs
                 if ($extension->mobile_app) {
-                    if (array_key_exists('exclude_from_ringotel_stale_users', $inputs)) {
+                    if ($extension->mobile_app->isRingotel() && array_key_exists('exclude_from_ringotel_stale_users', $inputs)) {
                         $extension->mobile_app->exclude_from_stale_report = (bool) $inputs['exclude_from_ringotel_stale_users'];
                         if ($extension->mobile_app->isDirty()) {
                             $extension->mobile_app->save();
                         }
                     }
 
-                    // Build payload (prefer freshly computed values)
-                    $suspended = array_key_exists('suspended', $inputs)
-                        ? (bool) $inputs['suspended']
-                        : (bool) ($extension->advSettings->suspended ?? false);
-
-                    $mobileAppPayload = [
-                        'user_id'   => $extension->mobile_app->user_id,
-                        'org_id'    => $extension->mobile_app->org_id,
-                        'conn_id'   => $extension->mobile_app->conn_id,
-                        'status'    => $extension->mobile_app->status,
-                        'no_email'  => $extension->mobile_app->no_email ?? true,
-
-                        'name'      => $update['effective_caller_id_name'] ?? $extension->effective_caller_id_name ?? '',
-                        'email'     => $inputs['voicemail_mail_to'] ?? ($extension->voicemail->voicemail_mail_to ?? ''),
-                        'ext'       => $newExtNumber,
-                        'password'  => $extension->password,
-                    ];
-
-                    UpdateAppSettings::dispatch($mobileAppPayload)->onQueue('default');
-
-                    if ($suspended && (int) $extension->mobile_app->status !== -1) {
-                        SuspendAppUser::dispatch($mobileAppPayload)->onQueue('default');
-                    }
+                    MobileAppService::queue($extension, previousNumber: $oldExtNumber);
                 }
             });
 
@@ -1632,19 +1602,8 @@ class ExtensionController extends Controller
                     ->where('domain_uuid', $domain_uuid)
                     ->delete();
 
-                // 5) Mobile app: dispatch delete job, then delete local row (if present)
-                if ($extension->relationLoaded('mobile_app') && $extension->mobile_app) {
-                    $mobileAppPayload = [
-                        'mobile_app_user_uuid' => $extension->mobile_app->mobile_app_user_uuid ?? null,
-                        'user_id'              => $extension->mobile_app->user_id ?? null,
-                        'org_id'               => $extension->mobile_app->org_id ?? null,
-                    ];
-
-                    DeleteAppUser::dispatch($mobileAppPayload)->onQueue('default');
-
-                    // Remove local record too (prevents orphan rows)
-                    $extension->mobile_app()->delete();
-                }
+                // Keep the mapping until the provider confirms removal.
+                MobileAppService::queue($extension, 'delete');
 
                 // 6) Delete advanced settings
                 if ($extension->relationLoaded('advSettings') && $extension->advSettings) {

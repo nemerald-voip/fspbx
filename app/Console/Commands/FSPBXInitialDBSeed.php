@@ -7,6 +7,7 @@ use App\Services\Install\InstallSchema;
 use App\Services\DialplanProvisioningService;
 use Database\Seeders\AccessControlSeeder;
 use Database\Seeders\ConferenceDefaultsSeeder;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DeviceCatalogSeeder;
 use Database\Seeders\DeviceVendorsSeeder;
 use Database\Seeders\NumberTranslationSeeder;
@@ -178,9 +179,9 @@ class FSPBXInitialDBSeed extends Command
         $dialplans->bootstrapForDomain($domain);
         $this->info("Database migrations completed successfully.");
 
-        // Step 10: Run Recommended Settings Seeder
+        // Step 10: Include the install-only provisioning credentials and phone defaults.
         $this->info("Seeding settings...");
-        Artisan::call('db:seed', ['--force' => true]);  // Add --force flag
+        app(DatabaseSeeder::class)->run(initialInstall: true);
         $this->info("Settings seeded successfully.");
 
         // Step 11: Create FS PBX menu

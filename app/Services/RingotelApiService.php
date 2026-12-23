@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Http;
 
 class RingotelApiService
 {
+    public const ORG_ID_SETTING = 'ringotel_org_id';
+
     // protected $apiUrl;
     protected $timeout = 30;
 
@@ -137,7 +139,7 @@ class RingotelApiService
         return $response['result'];
     }
 
-    public function getOrganization($org_id)
+    public function getOrganization($org_id): ?RingotelOrganizationDTO
     {
         $this->ensureApiTokenExists();
 
@@ -166,8 +168,16 @@ class RingotelApiService
             throw new \Exception(__("An unknown error has occurred"));
         }
 
-        // Transform the result into OrganizationDTO
-        return RingotelOrganizationDTO::fromArray($response['result']);
+        // Ringotel can return HTTP 200 with an empty result for an inaccessible ID.
+        $organization = $response['result'];
+        if ($organization === []) {
+            return null;
+        }
+        if (! is_array($organization) || ! isset($organization['id']) || (string) $organization['id'] !== (string) $org_id) {
+            throw new \UnexpectedValueException(__('Ringotel did not return the requested organization.'));
+        }
+
+        return RingotelOrganizationDTO::fromArray($organization);
     }
 
     public function deleteOrganization($org_id)
@@ -1210,7 +1220,7 @@ class RingotelApiService
         $orgs = DB::table('v_domain_settings')
             ->join('v_domains', 'v_domains.domain_uuid', '=', 'v_domain_settings.domain_uuid')
             ->where('domain_setting_category', 'app shell')
-            ->where('domain_setting_subcategory', 'org_id')
+            ->where('domain_setting_subcategory', self::ORG_ID_SETTING)
             ->get([
                 'v_domain_settings.domain_uuid',
                 'domain_setting_value AS org_id',
@@ -1237,7 +1247,7 @@ class RingotelApiService
         return DomainSettings::where([
             ['domain_uuid', '=', $domain_uuid],
             ['domain_setting_category', '=', 'app shell'],
-            ['domain_setting_subcategory', '=', 'org_id'],
+            ['domain_setting_subcategory', '=', self::ORG_ID_SETTING],
             ['domain_setting_enabled', '=', true],
         ])->value('domain_setting_value');
     }
@@ -1300,7 +1310,7 @@ class RingotelApiService
         $staleUsers = [];
 
         // Fetch all MobileAppUsers and store them in an associative array
-        $local_mobile_app_users = MobileAppUsers::select('user_id', 'exclude_from_stale_report')->get()
+        $local_mobile_app_users = MobileAppUsers::ringotel()->select('user_id', 'exclude_from_stale_report')->get()
             ->keyBy('user_id'); // Key by user_id for quick lookup
 
 

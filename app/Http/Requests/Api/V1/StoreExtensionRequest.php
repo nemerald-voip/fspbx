@@ -30,7 +30,7 @@ class StoreExtensionRequest extends FormRequest
             'extension' => ['required', 'numeric', new UniqueExtension(null, (string) $this->route('domain_uuid')),],
 
             'voicemail_enabled' => ['required', 'boolean'],
-            'directory_first_name' => ['required_unless:user_context,public', 'nullable', 'string', 'max:60'],
+            'directory_first_name' => ['nullable', 'string', 'max:60'],
             'directory_last_name'  => ['nullable', 'string', 'max:60'],
 
             'voicemail_mail_to' => ['nullable', 'email', 'max:255'],
@@ -131,7 +131,7 @@ class StoreExtensionRequest extends FormRequest
                 'example' => 'true',
             ],
             'directory_first_name' => [
-                'description' => 'Required for normal extensions. For a public-context gateway port, omit both names to preserve the caller name from the line.',
+                'description' => 'Optional first name for directory display.',
                 'example' => 'Front',
             ],
             'directory_last_name' => [

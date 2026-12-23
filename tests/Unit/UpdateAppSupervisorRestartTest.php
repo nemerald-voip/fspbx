@@ -3,6 +3,9 @@
 namespace Tests\Unit;
 
 use App\Console\Commands\UpdateApp;
+use App\Console\Commands\Updates\Update236;
+use App\Console\Commands\Updates\Update238;
+use App\Console\Commands\Updates\Update239;
 use App\Services\GitHubApiService;
 use App\Services\ProFeaturesService;
 use Illuminate\Config\Repository;
@@ -12,6 +15,7 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Process;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -55,6 +59,8 @@ class UpdateAppSupervisorRestartTest extends TestCase
     private function command(): UpdateApp
     {
         $command = new class($this->createMock(GitHubApiService::class)) extends UpdateApp {
+            public bool $interruptAtComposer = false;
+
             public function restartForTest(array $programs): void
             {
                 $this->restartSupervisorPrograms($programs);
@@ -64,6 +70,12 @@ class UpdateAppSupervisorRestartTest extends TestCase
             // live host commands. Supervisor uses the separately faked facade.
             protected function executeCommand($command, $timeout = 60, $failOnError = true)
             {
+                if ($command === 'php artisan route:cache') {
+                    $this->laravel['config']->set('fixture.routes_cached', true);
+                }
+                if ($this->interruptAtComposer && str_starts_with($command, 'composer install')) {
+                    throw new RuntimeException('Interrupted at Composer');
+                }
                 if (str_starts_with($command, 'supervisorctl')) {
                     throw new RuntimeException('Supervisor must not use the fatal command runner.');
                 }
@@ -213,6 +225,184 @@ class UpdateAppSupervisorRestartTest extends TestCase
             $this->assertSame($release, config('app.version'));
             Process::assertRanTimes($restart, 1);
         }
+    }
+
+    private function prepareCdrUpgrade(array $modulePrograms = [], array $nginxResults = [true]): void
+    {
+        mkdir($this->directory.'/storage/framework', 0777, true);
+        $this->app['config']->set('app.version', '2.3.5');
+        // Keep 2.3.6's restart request and 2.3.9's installation request.
+        foreach ([Update236::class, Update238::class, Update239::class] as $class) {
+            $step = $this->createPartialMock($class, $class === Update239::class ? ['apply', 'afterRouteCache'] : ['apply']);
+            $step->expects($this->once())->method('apply')->willReturn(true);
+            if ($class === Update239::class) {
+                $step->expects($this->exactly(count($nginxResults)))->method('afterRouteCache')
+                    ->willReturnCallback(function () use (&$nginxResults) {
+                        $this->assertTrue(config('fixture.routes_cached'));
+                        $result = array_shift($nginxResults);
+                        if ($result instanceof \Throwable) {
+                            throw $result;
+                        }
+
+                        return $result;
+                    });
+            }
+            $this->app->instance($class, $step);
+        }
+        $modules = $this->createStub(ProFeaturesService::class);
+        $modules->method('getSupervisorProgramsToRestart')->willReturn($modulePrograms);
+        $this->app->instance(ProFeaturesService::class, $modules);
+        file_put_contents($this->directory.'/config/version.php', '<?php return ["release" => "2.3.9"];');
+    }
+
+    public function test_nginx_failures_allow_update_to_finish_and_retry_only_pending_work(): void
+    {
+        $this->prepareCdrUpgrade(nginxResults: [false, new RuntimeException('Nginx unavailable'), true]);
+        Process::fake(fn ($process) => $process->command === ['supervisorctl', 'status', 'fs-cdr-service']
+            ? Process::result(output: "fs-cdr-service RUNNING pid 789\n")
+            : Process::result());
+        $pending = $this->directory.'/storage/framework/update-2.3.9-routes.pending';
+
+        foreach ([1, 2] as $attempt) {
+            $this->command()->handle();
+            $output = $this->output->fetch();
+            $this->assertStringContainsString('Nginx provisioning update incomplete', $output);
+            $this->assertStringContainsString('rerun php artisan app:update to retry', $output);
+            $this->assertStringContainsString('Update completed successfully!', $output);
+            $this->assertStringContainsString($attempt === 1 ? 'fs-cdr-service is running' : 'Nginx unavailable', $output);
+            $this->assertFileExists($pending);
+            $this->assertSame('2.3.9', config('app.version'));
+        }
+
+        $this->command()->handle();
+        $this->assertFileDoesNotExist($pending);
+        $this->command()->handle();
+        Process::assertRanTimes(fn ($process) => $process->command === ['supervisorctl', 'update', 'fs-cdr-service'], 1);
+    }
+
+    public static function cdrDefinitions(): array
+    {
+        return [
+            'legacy command' => ["fs-cdr-service: stopped\nfs-cdr-service: updated process group\n", false],
+            'missing program' => ["fs-cdr-service: added process group\n", false],
+            'already using Artisan' => ['', true],
+        ];
+    }
+
+    #[DataProvider('cdrDefinitions')]
+    public function test_cdr_definition_is_installed_and_restarted_once_when_crossing_239(string $updateOutput, bool $restart): void
+    {
+        $this->prepareCdrUpgrade();
+        $commands = [];
+        Process::fake(function ($process) use (&$commands, $updateOutput) {
+            if (is_array($process->command)) {
+                $commands[] = $process->command;
+            }
+            return match ($process->command) {
+                ['supervisorctl', 'update', 'fs-cdr-service'] => Process::result(output: $updateOutput),
+                ['supervisorctl', 'status', 'fs-cdr-service'] => Process::result(output: "fs-cdr-service RUNNING pid 123\n"),
+                default => Process::result(),
+            };
+        });
+
+        $this->command()->handle();
+        $this->assertSame('2.3.9', config('app.version'));
+        $this->assertStringContainsString('fs-cdr-service is running', $this->output->fetch());
+        $this->command()->handle();
+        $expected = [
+            ['install', '-C', '-m', '0644', '-o', 'root', '-g', 'root', $this->directory.'/install/fs-cdr-service.conf', '/etc/supervisor/conf.d/fs-cdr-service.conf'],
+            ['supervisorctl', 'update', 'fs-cdr-service'],
+        ];
+        if ($restart) {
+            $expected[] = ['supervisorctl', 'restart', 'fs-cdr-service'];
+        }
+        $expected[] = ['supervisorctl', 'status', 'fs-cdr-service'];
+        $this->assertSame($expected, $commands);
+        $config = file_get_contents(dirname(__DIR__, 2).'/install/fs-cdr-service.conf');
+        $this->assertStringContainsString("command=/usr/bin/php artisan cdr:import\n", $config);
+        $this->assertStringContainsString("autostart=true\n", $config);
+    }
+
+    public static function cdrFailures(): array
+    {
+        return [['install'], ['update'], ['status']];
+    }
+
+    public function test_missing_retry_directory_does_not_prevent_cdr_installation(): void
+    {
+        $this->prepareCdrUpgrade();
+        rmdir($this->directory.'/storage/framework');
+        Process::fake(fn ($process) => $process->command === ['supervisorctl', 'status', 'fs-cdr-service']
+            ? Process::result(output: "fs-cdr-service RUNNING pid 789\n")
+            : Process::result());
+
+        $this->command()->handle();
+        $output = $this->output->fetch();
+        $this->assertStringContainsString('Could not save the retry flag', $output);
+        $this->assertStringContainsString('fs-cdr-service is running', $output);
+    }
+
+    public function test_interrupted_upgrade_finishes_cdr_installation_even_when_version_was_saved(): void
+    {
+        $this->prepareCdrUpgrade();
+        Process::fake(fn ($process) => $process->command === ['supervisorctl', 'status', 'fs-cdr-service']
+            ? Process::result(output: "fs-cdr-service RUNNING pid 789\n")
+            : Process::result());
+        $command = $this->command();
+        $command->interruptAtComposer = true;
+        try {
+            $command->handle();
+            $this->fail('Expected an interruption after recording 2.3.9.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Interrupted at Composer', $exception->getMessage());
+        }
+        $this->assertSame('2.3.9', config('app.version'));
+        Process::assertNotRan(fn ($process) => ($process->command[0] ?? '') === 'install');
+
+        $this->assertFileExists($this->directory.'/storage/framework/update-2.3.9-routes.pending');
+        $this->command()->handle();
+        $this->assertFileDoesNotExist($this->directory.'/storage/framework/update-2.3.9-routes.pending');
+        $this->command()->handle();
+        Process::assertRanTimes(fn ($process) => $process->command === ['supervisorctl', 'update', 'fs-cdr-service'], 1);
+        $this->assertStringContainsString('fs-cdr-service is running', $this->output->fetch());
+    }
+
+    #[DataProvider('cdrFailures')]
+    public function test_failed_cdr_install_warns_without_restarting_a_stale_definition_or_blocking_other_workers(string $failure): void
+    {
+        $this->prepareCdrUpgrade(['reverb']);
+        Process::fake(fn ($process) => match ($process->command) {
+            ['supervisorctl', 'status'] => Process::result(output: "fs-cdr-service RUNNING pid 123\nreverb RUNNING pid 456\n"),
+            ['supervisorctl', 'update', 'fs-cdr-service'] => $failure === 'update'
+                ? Process::result(exitCode: 1, errorOutput: 'Supervisor unavailable')
+                : Process::result(output: "fs-cdr-service: updated process group\n"),
+            ['supervisorctl', 'status', 'fs-cdr-service'] => Process::result(exitCode: 3, output: "fs-cdr-service FATAL spawn error\n"),
+            default => $failure === 'install' && $process->command[0] === 'install'
+                ? Process::result(exitCode: 1, errorOutput: 'Permission denied')
+                : Process::result(),
+        });
+
+        $this->command()->handle();
+        Process::assertNotRan(fn ($process) => $process->command === ['supervisorctl', 'restart', 'fs-cdr-service']);
+        Process::assertRanTimes(fn ($process) => $process->command === ['supervisorctl', 'update', 'fs-cdr-service'], $failure === 'install' ? 0 : 1);
+        Process::assertRanTimes(fn ($process) => $process->command === ['supervisorctl', 'restart', 'reverb'], 1);
+        $output = $this->output->fetch();
+        $this->assertStringContainsString('Could not activate Supervisor program fs-cdr-service', $output);
+        $this->assertStringContainsString('rerun php artisan app:update', $output);
+        $this->assertStringNotContainsString('fs-cdr-service is running', $output);
+        $this->assertSame('2.3.9', config('app.version'));
+
+        // An interrupted update already recorded 2.3.9. Retry just the pending
+        // installation without reapplying that release's database changes.
+        Process::fake(fn ($process) => match ($process->command) {
+            ['supervisorctl', 'update', 'fs-cdr-service'] => Process::result(output: "fs-cdr-service: updated process group\n"),
+            ['supervisorctl', 'status', 'fs-cdr-service'] => Process::result(output: "fs-cdr-service RUNNING pid 789\n"),
+            default => Process::result(),
+        });
+        $this->command()->handle();
+        $this->assertStringContainsString('fs-cdr-service is running', $this->output->fetch());
+        $this->command()->handle();
+        $this->assertStringNotContainsString('Installing Supervisor program', $this->output->fetch());
     }
 
     public function test_php_patch_restarts_only_running_call_webhook_listeners(): void

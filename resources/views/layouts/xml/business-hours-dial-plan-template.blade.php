@@ -285,7 +285,7 @@ $makeTimeRangeRegex = function ($start, $end) {
                 $first = $group->first();
                 $tz = $businessHour->timezone;
 
-                // collect weekdays (1=Mon … 7=Sun)
+                // Stored weekdays already use FreeSWITCH wday numbering (1=Sun … 7=Sat).
                 $days = $group->pluck('day_of_week')->unique()->sort()->implode(',');
 
                 // parse DB times (already local) in the BH timezone

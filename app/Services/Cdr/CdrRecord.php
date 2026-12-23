@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 final class CdrRecord
 {
-    public function build(CdrDocument $doc, string $leg, string $recordings, array $extraFields): array
+    public function build(CdrDocument $doc, string $leg, string $recordings, array $extraFields, ?callable $acceptExtra = null): array
     {
         $v = $doc->variable(...);
         $vars = $doc->xml->variables;
@@ -117,7 +117,10 @@ final class CdrRecord
             foreach ($parts as $part) {
                 $node = $node->{$part} ?? null;
             }
-            $row[$column] = rawurldecode((string) $node);
+            $value = rawurldecode((string) $node);
+            if ($value !== '' && (!$acceptExtra || $acceptExtra($column, $value))) {
+                $row[$column] = $value;
+            }
         }
         return array_filter($row + $this->recording($doc, $recordings, $domain, $bridge),
             static fn ($value) => $value !== '' && $value !== null);

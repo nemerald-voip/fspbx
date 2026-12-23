@@ -36,7 +36,7 @@ class ExtensionsTemplate implements FromCollection, WithHeadings
         return new Collection([
             [
                 '1001',                 // extension (required, numeric)
-                'Alice',                // first_name (required)
+                'Alice',                // first_name (optional)
                 'Johnson',              // last_name (optional)
                 '+13105552020',           // outbound_caller_id_number (optional, US phone)
                 '+13105552020',           // emergency_caller_id_number (optional, US phone)

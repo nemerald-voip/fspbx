@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Jobs\AutoTranscribeCdrJob;
+use App\Models\CDR;
 use App\Services\CallTranscription\CallTranscriptionService;
+use App\Services\Cdr\CdrDiagnostics;
 use App\Services\Install\InstallSchema;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\DB;
@@ -106,7 +108,7 @@ class NativeCdrImportTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_invalid_database_field_is_logged_without_call_contents(): void
+    public function test_invalid_optional_number_is_skipped_without_losing_the_leg_or_logging_contents(): void
     {
         DB::statement('alter table v_xml_cdr alter column fixture_field type integer using fixture_field::integer');
         $id = (string) Str::uuid();
@@ -114,11 +116,134 @@ class NativeCdrImportTest extends TestCase
         file_put_contents($this->spool.'/'.$name, $this->xml($id));
         $this->batch()->assertSuccessful();
 
-        $this->assertFileExists($this->spool.'/failed/sql/'.$name);
+        $this->assertFileDoesNotExist($this->spool.'/failed/sql/'.$name);
+        $this->assertFileDoesNotExist($this->spool.'/'.$name);
+        $this->assertNull(DB::table('v_xml_cdr')->sole()->fixture_field);
         $log = file_get_contents($this->log);
-        $this->assertStringContainsString('Invalid CDR field moved to failed/sql: '.$name.' (SQLSTATE 22P02)', $log);
+        $this->assertStringContainsString('Skipped invalid optional CDR field fixture_field.', $log);
         $this->assertStringNotContainsString('One Two', $log);
         $this->assertStringNotContainsString('+12025550101', $log);
+    }
+
+    public function test_real_sql_data_failure_is_quarantined_and_reported_by_one_shot_import(): void
+    {
+        DB::statement('alter table v_xml_cdr alter column billsec type smallint using billsec::smallint');
+        $id = (string) Str::uuid();
+        $name = 'a_'.$id.'.cdr.xml';
+        file_put_contents($this->spool.'/'.$name, str_replace('<billsec>20', '<billsec>70000', $this->xml($id)));
+        DB::beginTransaction();
+        $this->batch()->assertFailed();
+        DB::rollBack();
+        $this->assertFileExists($this->spool.'/failed/sql/'.$name);
+        $log = file_get_contents($this->log);
+        $this->assertStringContainsString('Invalid CDR field moved to failed/sql: '.$name.' (SQLSTATE 22003)', $log);
+        $this->assertStringNotContainsString('+12025550101', $log);
+    }
+
+    public function test_diagnostics_preserve_both_legs_and_replay_is_immutable(): void
+    {
+        $this->mock(CallTranscriptionService::class)->shouldReceive('shouldAutoTranscribe')
+            ->twice()->with($this->domain)->andReturn(false);
+        $a = (string) Str::uuid();
+        $b = (string) Str::uuid();
+        $core = (string) Str::uuid();
+        DB::statement('alter table v_xml_cdr add rtp_audio_in_packet_count bigint');
+        foreach (['json', 'xml', 'cdr_diagnostics', 'rtp_audio_in_packet_count'] as $column) {
+            DB::table('v_default_settings')->insert(['default_setting_category' => 'cdr',
+                'default_setting_subcategory' => 'field', 'default_setting_value' => $column]);
+        }
+        file_put_contents($this->spool.'/a.wav', 'fixture');
+        $source = $this->xml($a, '<bridge_uuid>'.$b.'</bridge_uuid><hangup_cause>NORMAL_CLEARING</hangup_cause>'
+            .'<last_bridge_hangup_cause>RECOVERY_ON_TIMER_EXPIRE</last_bridge_hangup_cause>'
+            .'<last_bridge_proto_specific_hangup_cause>sip%3A408</last_bridge_proto_specific_hangup_cause>'
+            .'<record_path>'.$this->spool.'</record_path><record_name>a.wav</record_name>'
+            .'<rtp_audio_in_packet_count>broken</rtp_audio_in_packet_count>'
+            .'<json>private</json><xml>private</xml><cdr_diagnostics>private</cdr_diagnostics>');
+        $source = str_replace(['<cdr>', '</cdr>'], [
+            '<cdr switchname="dev-switch" core-uuid="'.$core.'">',
+            '<call-stats><audio><inbound><packet_count>0</packet_count></inbound>'
+                .'<outbound><packet_count>77</packet_count></outbound></audio></call-stats></cdr>',
+        ], $source);
+        $file = $this->spool.'/a_'.$a.'.cdr.xml';
+        file_put_contents($file, $source);
+        file_put_contents($this->spool.'/'.$b.'.cdr.xml', rawurlencode($this->xml($b, '<originating_leg_uuid>'.$a.'</originating_leg_uuid>'
+            .'<sip_term_status>408</sip_term_status><rtp_audio_in_packet_count>0</rtp_audio_in_packet_count>')));
+        $this->batch()->assertSuccessful();
+        $fetch = fn ($id) => DB::table('v_xml_cdr')->where('xml_cdr_uuid', $id)->sole();
+        $first = $fetch($a);
+        $second = $fetch($b);
+        $this->assertSame(['a', $b, 'NORMAL_CLEARING', 'answered', 'a.wav', 'One Two'],
+            [$first->leg, $first->bridge_uuid, $first->hangup_cause, $first->status, $first->record_name, $first->fixture_field]);
+        $this->assertSame(['b', $a, 0], [$second->leg, $second->originating_leg_uuid, $second->rtp_audio_in_packet_count]);
+        $this->assertNull($first->rtp_audio_in_packet_count);
+        $this->assertNull($first->xml);
+        $this->assertNull($first->json);
+        $this->assertStringNotContainsString('private', $first->cdr_diagnostics);
+        $this->assertStringNotContainsString('broken', file_get_contents($this->log));
+        $facts = CdrDiagnostics::expand($first->cdr_diagnostics);
+        $this->assertSame('dev-switch', $facts['switchname']);
+        $this->assertSame($core, $facts['core_uuid']);
+        $this->assertSame('RECOVERY_ON_TIMER_EXPIRE', $facts['last_bridge_hangup_cause']);
+        $this->assertSame('sip:408', $facts['last_bridge_proto_specific_hangup_cause']);
+        $this->assertSame(0, $facts['rtp_audio_in_packet_count']);
+        $this->assertSame(77, $facts['rtp_audio_out_packet_count']);
+        $this->assertSame(408, CdrDiagnostics::expand($second->cdr_diagnostics)['sip_term_status']);
+        $this->assertArrayNotHasKey('cdr_diagnostics', (new CDR())->setRawAttributes((array) $first)->setAppends([])->toArray());
+        $this->artisan('cdr:diagnostics', ['domain_uuid' => $this->domain, 'xml_cdr_uuid' => $a])
+            ->expectsOutputToContain('RECOVERY_ON_TIMER_EXPIRE')->assertSuccessful();
+        $this->artisan('cdr:diagnostics', ['domain_uuid' => (string) Str::uuid(), 'xml_cdr_uuid' => $a])
+            ->expectsOutputToContain('No retained diagnostics')->assertFailed();
+
+        DB::table('v_default_settings')->where('default_setting_subcategory', 'format')->update(['default_setting_value' => 'xml']);
+        file_put_contents($file, str_replace('sip%3A408', 'sip%3A503', $source));
+        $this->batch()->assertSuccessful();
+        $replay = $fetch($a);
+        $this->assertDatabaseCount('v_xml_cdr', 2);
+        $this->assertNull($replay->xml);
+        $this->assertSame($first->cdr_diagnostics, $replay->cdr_diagnostics);
+        $this->assertSame($first->call_flow, $replay->call_flow);
+        $this->assertFileDoesNotExist($file);
+    }
+
+    public function test_diagnostics_upgrade_does_not_rewrite_history_or_enable_full_documents(): void
+    {
+        $migration = require database_path('migrations/2026_12_19_000001_add_cdr_diagnostics.php');
+        $migration->down();
+        $old = (string) Str::uuid();
+        $file = $this->spool.'/a_'.$old.'.cdr.xml';
+        file_put_contents($file, $this->xml($old));
+        $this->batch()->assertSuccessful();
+        $this->assertStringContainsString('Selected diagnostics are off', file_get_contents($this->log));
+        DB::table('v_xml_cdr')->update(['json' => '{"legacy":true}']);
+        $migration->up();
+        $migration->up();
+        file_put_contents($file, $this->xml($old));
+        $new = (string) Str::uuid();
+        file_put_contents($this->spool.'/a_'.$new.'.cdr.xml', $this->xml($new));
+        $this->batch()->assertSuccessful();
+        $rows = DB::table('v_xml_cdr')->get()->keyBy('xml_cdr_uuid');
+        $this->assertNull($rows[$old]->cdr_diagnostics);
+        $this->assertTrue(json_decode($rows[$old]->json)->legacy);
+        $this->assertNotNull($rows[$new]->cdr_diagnostics);
+        $this->assertNull($rows[$new]->json);
+        $this->assertNull($rows[$new]->xml);
+    }
+
+    public function test_only_explicit_global_db_xml_retains_a_full_document_alongside_diagnostics(): void
+    {
+        DB::table('v_default_settings')->where('default_setting_subcategory', 'format')->update(['default_setting_value' => 'xml']);
+        foreach ([true, false] as $enabled) {
+            $id = (string) Str::uuid();
+            DB::table('v_default_settings')->where('default_setting_subcategory', 'format')->update(['default_setting_enabled' => $enabled]);
+            $source = $this->xml($id, '<sip_term_status>486</sip_term_status><sip_h_Identity>private</sip_h_Identity>');
+            file_put_contents($this->spool.'/a_'.$id.'.cdr.xml', $source);
+            $this->batch()->assertSuccessful();
+            $row = DB::table('v_xml_cdr')->where('xml_cdr_uuid', $id)->sole();
+            $this->assertSame($enabled ? $source : null, $row->xml);
+            $this->assertNull($row->json);
+            $this->assertSame(486, CdrDiagnostics::expand($row->cdr_diagnostics)['sip_term_status']);
+            $this->assertStringNotContainsString('private', $row->cdr_diagnostics);
+        }
     }
 
     public function test_database_failure_preserves_original_xml_for_retry(): void

@@ -16,7 +16,7 @@ return new class extends Migration
             Schema::create('business_hour_periods', function (Blueprint $table) {
                 $table->uuid('uuid')->primary()->default(DB::raw('uuid_generate_v4()'));
                 $table->uuid('business_hour_uuid');
-                $table->smallInteger('day_of_week');    // 1=Mon … 7=Sun
+                $table->smallInteger('day_of_week');    // FreeSWITCH wday (1=Sun … 7=Sat)
                 $table->time('start_time');
                 $table->time('end_time');
                 $table->text('action')->nullable();

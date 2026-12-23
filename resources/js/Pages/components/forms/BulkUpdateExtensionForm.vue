@@ -41,7 +41,7 @@
                                 </div>
                             </div>
 
-                            <Vueform v-if="!loading" ref="form$" :endpoint="submitForm" :validate-on="''" @success="handleSuccess"
+                            <Vueform v-if="!loading" ref="form$" :endpoint="submitForm" @mounted="form => form.disableValidation()" @success="handleSuccess"
                                 @error="handleError" @response="handleResponse" :display-errors="false" :default="{
                                     items,
                                     voicemail_enabled: 'true',
@@ -246,9 +246,7 @@
                                                 <StaticElement name="mobile_app_title" tag="h4" :content="$t('Mobile App')" />
 
                                                 <StaticElement name="mobile_app_info">
-                                                    <div class="text-sm text-gray-500">
-                                                        {{ $t('Choose one action to apply to the selected extensions. Extensions that are not eligible for the selected action will be skipped.') }}
-                                                    </div>
+                                                    <p class="text-sm text-gray-500">{{ $t('Existing users keep their app. Ineligible extensions are skipped.') }}</p>
                                                 </StaticElement>
 
                                                 <SelectElement name="mobile_app_action" :items="mobileAppActionOptions"
@@ -256,7 +254,7 @@
                                                     autocomplete="off" :placeholder="$t('Choose Action')"
                                                     :floating="false" :columns="{ container: 12 }" />
 
-                                                <SelectElement name="mobile_app_connection"
+                                                <SelectElement v-if="options.mobile_app?.capabilities?.includes('connections')" name="mobile_app_connection"
                                                     :items="options.mobile_app?.connections ?? []" :search="true"
                                                     :native="false" :label="$t('Connection')" label-prop="name"
                                                     value-prop="id" input-type="search" autocomplete="off"
@@ -264,10 +262,10 @@
                                                     :conditions="[['mobile_app_action', 'in', ['enable', 'add_contact']]]" />
 
                                                 <StaticElement name="mobile_app_unavailable"
-                                                    :conditions="[() => !(options.mobile_app?.org_id)]">
+                                                    :conditions="[() => options.mobile_app?.unavailable]">
                                                     <div class="border-l-4 border-yellow-400 bg-yellow-50 p-4">
                                                         <p class="text-sm text-yellow-700">
-                                                            {{ $t('Contact your administrator to enable mobile apps.') }}
+                                                            {{ $t('The mobile app is unavailable for new users. You can still manage existing users.') }}
                                                         </p>
                                                     </div>
                                                 </StaticElement>
@@ -275,8 +273,7 @@
                                                 <GroupElement name="mobile_app_footer" />
                                                 <ButtonElement name="submit_mobile_app" :button-label="$t('Apply')"
                                                     :loading="isMobileAppSubmitting" align="right"
-                                                    @click="handleBulkMobileAppActionButtonClick"
-                                                    :conditions="[() => !!options.mobile_app?.org_id]" />
+                                                    @click="handleBulkMobileAppActionButtonClick" />
                                             </FormElements>
                                         </div>
                                     </div>
@@ -411,13 +408,13 @@ const mobileAppElements = [
     'submit_mobile_app',
 ];
 
-const mobileAppActionOptions = [
+const mobileAppActionOptions = computed(() => [
     { value: 'enable', label: trans('Enable/Activate') },
     { value: 'add_contact', label: trans('Add As BLF Contact') },
     { value: 'deactivate', label: trans('Deactivate') },
     { value: 'remove', label: trans('Remove') },
     { value: 'reset_credentials', label: trans('Reset Credentials') },
-];
+].filter(item => item.value !== 'add_contact' || props.options.mobile_app?.capabilities?.includes('contacts')));
 
 const recordingOptions = [
     { value: 'all', label: trans('All') },
@@ -587,16 +584,7 @@ const handleBulkMobileAppActionButtonClick = async () => {
     const action = form$.value?.el$('mobile_app_action')?.value;
     const connection = form$.value?.el$('mobile_app_connection')?.value;
 
-    if (!action) {
-        form$.value?.el$('mobile_app_action')?.messageBag?.append(trans('Choose a mobile app action.'));
-        return;
-    }
-
-    if (['enable', 'add_contact'].includes(action) && !connection) {
-        form$.value?.el$('mobile_app_connection')?.messageBag?.append(trans('Choose a mobile app connection.'));
-        return;
-    }
-
+    for (const field of ['mobile_app_action', 'mobile_app_connection']) form$.value?.el$(field)?.messageBag?.clear()
     isMobileAppSubmitting.value = true;
 
     try {
@@ -604,12 +592,16 @@ const handleBulkMobileAppActionButtonClick = async () => {
             items: props.items,
             action,
             connection,
+            provider: props.options.mobile_app?.provider,
         });
 
-        emit('success', 'success', response.data.messages);
+        emit('success', Object.keys(response.data.failures ?? {}).length ? 'error' : 'success', response.data.messages);
         emit('close');
         emit('refresh-data');
     } catch (error) {
+        for (const [key, messages] of Object.entries(error.response?.data?.errors ?? {})) {
+            form$.value?.el$('mobile_app_' + key)?.messageBag?.append(messages[0])
+        }
         emit('error', error);
     } finally {
         isMobileAppSubmitting.value = false;

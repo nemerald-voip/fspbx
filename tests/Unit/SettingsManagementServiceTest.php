@@ -226,6 +226,27 @@ class SettingsManagementServiceTest extends TestCase
         $this->assertSame('true', $item['default_setting_value']);
     }
 
+    public function test_legacy_json_description_explains_global_retention_without_changing_the_value(): void
+    {
+        $storage = $this->insertDefaultSetting('cdr', 'storage', 'text');
+        $format = $this->insertDefaultSetting('cdr', 'format', 'text');
+        $set = fn ($id, $value) => DB::table('v_default_settings')->where('default_setting_uuid', $id)
+            ->update(['default_setting_value' => $value]);
+        $description = fn () => collect($this->service()->defaultSettings()->items())
+            ->firstWhere('default_setting_uuid', $storage)['description'];
+        $set($storage, 'db');
+        $set($format, 'json');
+        $this->assertStringContainsString('Full JSON is no longer saved', $description());
+        $this->assertStringContainsString('Full documents are off', $description());
+        $this->assertSame('json', $this->service()->defaultItem($format)['default_setting_value']);
+        $set($format, 'xml');
+        $this->assertStringContainsString('Full XML is enabled', $description());
+        $other = $this->insertDefaultSetting('cdr', 'format', 'text');
+        $this->assertStringContainsString('Conflicting enabled CDR settings', $description());
+        $this->service()->toggleDefault([$other, $format]);
+        $this->assertStringContainsString('Full documents are off', $description());
+    }
+
     private function service(): SettingsManagementService
     {
         return app(SettingsManagementService::class);

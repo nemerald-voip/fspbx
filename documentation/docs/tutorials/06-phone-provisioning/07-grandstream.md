@@ -38,7 +38,9 @@ Each FXO port has its own credentials. FXO ports can share up to **two combinati
 
 ### Incoming telephone-line calls
 
-Add the analog line's DID under **Phone Numbers** and choose its destination there. Give the extension that registers the FXO port the `public` context. Under the device's **Advanced** tab, add an enabled setting named `grandstream_ht8x1_fxo_N_destination`, replacing `N` with the physical FXO port number. Enter the DID in a format its inbound route accepts. For example, set `grandstream_ht8x1_fxo_1_destination` to `16105550101` for a North American line with that number.
+Add the analog line's DID under **Phone Numbers** and choose its destination. When creating the FXO port extension, leave **First Name** and **Last Name** blank to preserve the outside caller's name. Use **Description** for the port label. After saving the extension, set **Advanced Settings → Context** to `public` and click **Save**.
+
+Under the device's **Advanced** tab, add an enabled setting named `grandstream_ht8x1_fxo_N_destination`, replacing `N` with the physical FXO port number. Enter the DID in a format its inbound route accepts. For example, set `grandstream_ht8x1_fxo_1_destination` to `16105550101` for a North American line with that number.
 
 Set a destination for every telephone line that needs automatic incoming-call routing. A blank or removed destination clears that forwarding setting. Incoming telephone-line calls do not ring the attached FXS phone by default.
 

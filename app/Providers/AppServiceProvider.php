@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Database\LocalMigrationRepository;
 use App\Models\BusinessHourHoliday;
 use App\Models\CallFlows;
 use App\Models\CallTranscriptionPolicy;
@@ -45,7 +46,9 @@ use App\Services\RingotelApiService;
 use App\Support\Localization\LocaleFileLoader;
 use App\Support\Localization\LocaleRegistry;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
@@ -63,6 +66,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        $this->app->extend('migration.repository', static function ($repository, $app) {
+            $migrations = $app['config']['database.migrations'];
+
+            return new LocalMigrationRepository($app['db'], is_array($migrations) ? $migrations['table'] : $migrations);
+        });
+
         $this->app->singleton(EmailDeliveryFailureReporter::class);
 
         $this->app->singleton(PmsOutboundSyncContext::class);
@@ -94,6 +103,13 @@ class AppServiceProvider extends ServiceProvider
     public function boot()
     {
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        // Covers migrate, rollback and reset. A dry run must not change anything.
+        Event::listen(MigrationsStarted::class, static function (MigrationsStarted $event) {
+            if (! ($event->options['pretend'] ?? false)) {
+                app('migration.repository')->ensureWritable();
+            }
+        });
 
         Paginator::useBootstrap();
 

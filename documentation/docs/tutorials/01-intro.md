@@ -18,10 +18,10 @@ You can put your own branding on the customer portal and give customer administr
 
 ## Run your own in-house PBX
 
-If you manage phone service for your own organization, you can start with one account, connect your SIP carrier, and assign extensions to staff. From the web dashboard, your team can set up a new employee's phone, change a greeting, or update the holiday schedule. [Connect a carrier](04-getting-started/09-gateways.md)
+If you manage phone service for your own organization, you can start with one account, connect your SIP carrier, and assign extensions to staff. From the web dashboard, your team can set up a new employee's phone, change a greeting, or update the holiday schedule. [Connect a carrier](04-getting-started/11-gateways.md)
 
-For example, your main number can offer “Press 1 for Sales” and ring the sales team's phones during office hours. After closing, the same number can send callers to voicemail and email the team when someone leaves a message. [Set up Business Hours](05-configuration/18-business-hours.md) · [Voicemail basics](04-getting-started/06-voicemail-basics.md)
+For example, your main number can offer “Press 1 for Sales” and ring the sales team's phones during office hours. After closing, the same number can send callers to voicemail and email the team when someone leaves a message. [Set up Business Hours](05-configuration/18-business-hours.md) · [Voicemail basics](04-getting-started/08-voicemail-basics.md)
 
 ## Get started
 
-For a new server, start with the [installation guide](02-installation.md). Once FS PBX is running, follow [First Login and Your First Account](04-getting-started/01-first-login-and-your-first-account.md) to set up your first customer or your own organization.
+For a new server, start with the [installation guide](02-installation.md). Once FS PBX is running, follow [First Login and Your First Tenant (aka Domain)](04-getting-started/01-first-login-and-your-first-account.md) to set up your first customer or your own organization.

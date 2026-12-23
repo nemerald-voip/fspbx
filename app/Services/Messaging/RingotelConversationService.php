@@ -25,14 +25,15 @@ class RingotelConversationService
             ->where('domain_uuid', $message->domain_uuid)
             ->where('extension_uuid', $message->extension_uuid)->first();
 
-        if (!$extension?->mobile_app || !$extension->mobile_app->user_id) {
+        if (! $extension?->mobile_app?->isRingotel() || ! $extension->mobile_app->user_id
+            || $extension->mobile_app->domain_uuid !== $message->domain_uuid) {
             return null;
         }
 
         $orgId = DomainSettings::query()->where('domain_uuid', $message->domain_uuid)
             ->where('domain_setting_category', 'app shell')
-            ->where('domain_setting_subcategory', 'org_id')->value('domain_setting_value');
-        if (!$orgId) {
+            ->where('domain_setting_subcategory', RingotelApiService::ORG_ID_SETTING)->value('domain_setting_value');
+        if (! $orgId || (string) $extension->mobile_app->org_id !== (string) $orgId) {
             return null;
         }
 

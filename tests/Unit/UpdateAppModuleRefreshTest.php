@@ -9,13 +9,16 @@ use App\Console\Commands\Updates\Update234;
 use App\Console\Commands\Updates\Update235;
 use App\Console\Commands\Updates\Update236;
 use App\Console\Commands\Updates\Update238;
+use App\Console\Commands\Updates\Update239;
 use App\Models\ProFeatures;
 use App\Services\GitHubApiService;
+use App\Services\Install\InstallSchema;
 use App\Services\KeygenAPIService;
 use App\Services\ProFeaturesService;
 use Illuminate\Config\Repository;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Container\Container;
+use Illuminate\Database\DatabaseServiceProvider;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Facade;
@@ -144,6 +147,24 @@ class UpdateAppModuleRefreshTest extends TestCase
         }
     }
 
+    public function test_ringotel_setting_rename_runs_only_when_crossing_239(): void
+    {
+        $step = $this->createMock(Update239::class);
+        $step->expects($this->once())->method('apply')->willReturn(true);
+        $this->app->instance(Update239::class, $step);
+        $service = $this->createStub(ProFeaturesService::class);
+        $service->method('refreshModules')->willReturn(['updated' => [], 'skipped' => [], 'errors' => []]);
+        $this->app->instance(ProFeaturesService::class, $service);
+
+        foreach ([['2.3.8', '2.3.8'], ['2.3.8', '2.3.9'], ['2.3.9', '2.3.9']] as [$installed, $release]) {
+            config(['app.version' => $installed]);
+            file_put_contents($this->directory.'/config/version.php', "<?php return ['release' => '$release'];");
+            $this->command()->handle();
+            $this->assertSame($installed !== $release,
+                str_contains($this->output->fetch(), 'Applying update steps for version 2.3.9'));
+        }
+    }
+
     public function test_http_jail_migration_runs_once_when_crossing_238_on_a_fail2ban_host(): void
     {
         File::shouldReceive('isDirectory')->twice()->with('/etc/fail2ban')->andReturn(false, true);
@@ -182,18 +203,42 @@ class UpdateAppModuleRefreshTest extends TestCase
     public function test_238_php_patch_is_conditional_and_best_effort(int $probeStatus, int $aptStatus, int $patches, array $workers): void
     {
         File::shouldReceive('isDirectory')->once()->with('/etc/fail2ban')->andReturn(false);
+        $this->assertPhpPatch(new Update238(), $probeStatus, $aptStatus, $patches, $workers);
+    }
+
+    #[DataProvider('phpPatchResults')]
+    public function test_239_php_patch_is_conditional_and_preserves_cdr_installation(int $probeStatus, int $aptStatus, int $patches, array $workers): void
+    {
+        config([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite' => ['driver' => 'sqlite', 'database' => ':memory:'],
+        ]);
+        $this->app->register(DatabaseServiceProvider::class);
+        app(InstallSchema::class)->ensureSettingsSchema();
+
+        $update = new Update239();
+        $this->assertPhpPatch($update, $probeStatus, $aptStatus, $patches, $workers);
+        $this->assertSame(['fs-cdr-service'], $update->getSupervisorProgramsToInstall());
+    }
+
+    private function assertPhpPatch(Update238|Update239 $update, int $probeStatus, int $aptStatus, int $patches, array $workers): void
+    {
         $script = $this->directory.'/install/install_php.sh';
+        $probe = ['bash', $script, '--check-version'];
         $patch = ['bash', $script, '--upgrade-only'];
         Process::fake(fn ($process) => match ($process->command) {
-            ['bash', $script, '--check-version'] => Process::result(exitCode: $probeStatus),
+            $probe => Process::result(exitCode: $probeStatus),
             $patch => Process::result(exitCode: $aptStatus),
         });
-        if ($aptStatus !== 0) {
-            $this->expectOutputRegex('/retry: sudo bash .*install_php\.sh --upgrade-only/');
-        }
 
-        $update = new Update238();
         $this->assertTrue($update->apply());
+        $output = $this->getActualOutputForAssertion();
+        if ($aptStatus !== 0) {
+            $this->assertStringContainsString("retry: sudo bash {$script} --upgrade-only", $output);
+        } else {
+            $this->assertStringNotContainsString('PHP may still be vulnerable', $output);
+        }
+        Process::assertRanTimes(fn ($process) => $process->command === $probe, 1);
         Process::assertRanTimes(fn ($process) => $process->command === $patch, $patches);
         $this->assertSame($workers, $update->getSupervisorProgramsToRestart());
     }

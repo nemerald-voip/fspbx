@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\DatabaseTransaction;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +17,7 @@ class DatabaseTransactionController extends Controller
 
     public function index()
     {
-        if (! $this->canAccessHistory('database_transaction_view')) {
+        if (! $this->canAccessHistory()) {
             return redirect('/');
         }
 
@@ -27,11 +26,6 @@ class DatabaseTransactionController extends Controller
                 'current_page' => route('database-transactions.index'),
                 'data_route' => route('database-transactions.data'),
                 'show' => route('database-transactions.show', ['database_transaction' => '__TRANSACTION__']),
-                'undo' => route('database-transactions.undo', ['database_transaction' => '__TRANSACTION__']),
-            ],
-            'permissions' => [
-                'view' => userCheckPermission('database_transaction_view'),
-                'update' => userCheckPermission('database_transaction_edit'),
             ],
             'users' => $this->userOptions(),
             'timezone' => get_local_time_zone(session('domain_uuid')),
@@ -40,7 +34,7 @@ class DatabaseTransactionController extends Controller
 
     public function getData(Request $request)
     {
-        if (! $this->canAccessHistory('database_transaction_view')) {
+        if (! $this->canAccessHistory()) {
             return response()->json([
                 'messages' => ['error' => [__('Access denied.')]],
             ], 403);
@@ -76,7 +70,7 @@ class DatabaseTransactionController extends Controller
 
     public function show(string $database_transaction): JsonResponse
     {
-        if (! $this->canAccessHistory('database_transaction_view')) {
+        if (! $this->canAccessHistory()) {
             return response()->json([
                 'messages' => ['error' => [__('Access denied.')]],
             ], 403);
@@ -95,58 +89,9 @@ class DatabaseTransactionController extends Controller
         ]);
     }
 
-    public function undo(string $database_transaction): JsonResponse
+    private function canAccessHistory(): bool
     {
-        if (! $this->canAccessHistory('database_transaction_edit')) {
-            return response()->json([
-                'messages' => ['error' => [__('Access denied.')]],
-            ], 403);
-        }
-
-        $transaction = $this->findScopedTransaction($database_transaction);
-
-        if (! $transaction) {
-            return response()->json([
-                'messages' => ['error' => [__('Transaction not found.')]],
-            ], 404);
-        }
-
-        $type = $this->transactionType($transaction);
-        if (! in_array($type, ['delete', 'update'], true)) {
-            return response()->json([
-                'messages' => ['error' => [__('Only delete and update transactions can be undone.')]],
-            ], 422);
-        }
-
-        $payload = $this->decodeJson($transaction->transaction_old);
-        if (! is_array($payload)) {
-            return response()->json([
-                'messages' => ['error' => [__('The original transaction payload is not valid JSON.')]],
-            ], 422);
-        }
-
-        try {
-            $this->restoreTransaction($transaction, $payload);
-        } catch (AuthorizationException) {
-            return response()->json([
-                'messages' => ['error' => [__('Access denied.')]],
-            ], 403);
-        } catch (\Throwable $e) {
-            logger('DatabaseTransactionController@undo error: '.$e->getMessage().' at '.$e->getFile().':'.$e->getLine());
-
-            return response()->json([
-                'messages' => ['error' => [__('Failed to undo the transaction.')]],
-            ], 500);
-        }
-
-        return response()->json([
-            'messages' => ['success' => [__('Transaction undone successfully.')]],
-        ]);
-    }
-
-    private function canAccessHistory(string $permission): bool
-    {
-        return userCheckPermission($permission) && Schema::hasTable('v_database_transactions');
+        return userCheckPermission('database_transaction_view') && Schema::hasTable('v_database_transactions');
     }
 
     private function scopedTransactions(Request $request): QueryBuilder
@@ -216,7 +161,6 @@ class DatabaseTransactionController extends Controller
             'transaction_address' => $transaction->transaction_address,
             'transaction_type' => $type,
             'transaction_date' => $transaction->transaction_date,
-            'can_undo' => in_array($type, ['delete', 'update'], true),
             'diff' => $this->buildDiff($transaction, $type),
             'raw' => [
                 'old' => $transaction->transaction_old,
@@ -376,33 +320,6 @@ class DatabaseTransactionController extends Controller
         }
 
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
-    }
-
-    private function restoreTransaction(DatabaseTransaction $transaction, array $payload): void
-    {
-        require_once public_path('resources/classes/database.php');
-
-        $connection = DB::connection();
-        $database = new \database();
-        $database->db = $connection->getPdo();
-        $database->type = $connection->getDriverName();
-        $database->domain_uuid = $transaction->domain_uuid;
-        $database->app_name = $transaction->app_name;
-        $database->app_uuid = $transaction->app_uuid;
-        $checkPermission = static function (string $permission): bool {
-            if (! userCheckPermission($permission)) {
-                throw new AuthorizationException();
-            }
-
-            return true;
-        };
-
-        $connection->transaction(function () use ($database, $payload, $checkPermission) {
-            $result = $database->save($payload, true, $checkPermission, auth()->id());
-            if (($result['code'] ?? null) !== '200') {
-                throw new \RuntimeException('The transaction writer could not restore the original records.');
-            }
-        });
     }
 
     private function userOptions(): array

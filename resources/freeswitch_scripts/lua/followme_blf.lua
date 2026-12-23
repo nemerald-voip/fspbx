@@ -5,6 +5,7 @@
 local FM_PREFIX = "fm"  -- BLF AoR will be like "fm100@10001.fspbx.com"
 
 local Database = require "resources.functions.database"
+local blf_gc = require "lua.blf_gc"
 
 local function log(level, msg)
     freeswitch.consoleLog(level, "[followme_blf] " .. msg .. "\n")
@@ -125,12 +126,16 @@ local function main()
     local consumer = freeswitch.EventConsumer("PRESENCE_PROBE")
 
     while true do
-        local ev = consumer:pop(10)  -- 10s timeout
+        local ev = consumer:pop(1, 1000)  -- wake on idle to collect the last batch
         if ev then
             local name = ev:getHeader("Event-Name") or ""
             if name == "PRESENCE_PROBE" then
                 pcall(handle_probe, ev)
             end
+            ev = nil
+            blf_gc.processed()
+        else
+            blf_gc.idle()
         end
     end
 end

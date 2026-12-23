@@ -46,6 +46,12 @@ class FreshInstallDatabaseTest extends TestCase
         }
         $schema->ensureSchemas();
         $catalog->seedDefaults($schema);
+        $this->assertDatabaseMissing('v_default_settings', [
+            'default_setting_category' => 'provision', 'default_setting_subcategory' => 'auto_insert_enabled',
+        ]);
+        $this->assertDatabaseMissing('v_default_settings', [
+            'default_setting_category' => 'provision', 'default_setting_subcategory' => 'http_auth_enabled',
+        ]);
         $fanvilSettings = DB::table('v_default_settings')->where('app_uuid', 'c4e85f9c-f7df-47b4-921e-de0ff356eee4');
         $this->assertFalse($fanvilSettings->exists());
         $polycomSettings = DB::table('v_default_settings')->where('app_uuid', 'd4ab90f0-eeeb-454a-af1e-a6e970f31147');
@@ -111,7 +117,7 @@ class FreshInstallDatabaseTest extends TestCase
         $flyingvoiceFirmwareUrl = (clone $flyingvoiceSettings)->where('default_setting_subcategory', 'flyingvoice_firmware_url');
         $this->assertSame('', (clone $flyingvoiceFirmwareUrl)->where('default_setting_enabled', false)->sole()->default_setting_value);
         $flyingvoiceFirmwareUrl->update(['default_setting_value' => 'https://firmware.example.test', 'default_setting_enabled' => true]);
-        $this->assertSame(7, $htekSettings->count());
+        $this->assertSame(6, $htekSettings->count());
         $this->assertSame('htek_pcport_mode', (clone $htekSettings)->where('default_setting_enabled', false)->sole()->default_setting_subcategory);
         $this->assertSame(104, $yealinkSettings->count());
         $this->assertSame('PCMU,PCMA,G726-32,G729,G723,iLBC,AMR,G722,AMR-WB',
@@ -146,7 +152,30 @@ class FreshInstallDatabaseTest extends TestCase
         $this->assertEqualsCanonicalizing(['admin', 'superadmin'], $dialplanGrants->keys()->all());
         $this->assertSame(['dialplan_view'], $dialplanGrants['admin']->pluck('permission_name')->all());
         $this->assertEqualsCanonicalizing($dialplanPermissions, $dialplanGrants['superadmin']->pluck('permission_name')->all());
+        $provision = DB::table('v_default_settings')->where('default_setting_category', 'provision');
         app(DatabaseSeeder::class)->createDefaultSettings();
+        $this->assertFalse((clone $provision)->whereIn('default_setting_subcategory', [
+            'http_auth_username', 'http_auth_password', 'admin_password',
+        ])->exists(), 'Routine updates must not issue new provisioning credentials.');
+        app(DatabaseSeeder::class)->createDefaultSettings(initialInstall: true);
+        $values = (clone $provision)->where('default_setting_enabled', true)
+            ->pluck('default_setting_value', 'default_setting_subcategory');
+        $this->assertSame('true', $values['enabled']);
+        $this->assertSame('false', $values['http_domain_filter']);
+        $this->assertSame('true', $values['http_auth_enabled']);
+        $this->assertSame('digest', $values['http_auth_type']);
+        $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]{20}$/', $values['http_auth_username']);
+        $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]{30}$/', $values['http_auth_password']);
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $values['admin_password']);
+        $this->assertSame('5060', $values['line_sip_port']);
+        $this->assertSame('tcp', $values['line_sip_transport']);
+        $this->assertSame('120', $values['line_register_expires']);
+        $this->assertSame('*97', $values['voicemail_number']);
+        $this->assertFalse((clone $provision)->where('default_setting_subcategory', 'auto_insert_enabled')->exists());
+        $passwords = (clone $provision)->where('default_setting_subcategory', 'http_auth_password');
+        $this->assertSame('array', (clone $passwords)->sole()->default_setting_name);
+        (clone $provision)->where('default_setting_subcategory', 'http_auth_enabled')
+            ->update(['default_setting_enabled' => false]);
         $this->assertDatabaseMissing('v_default_settings', [
             'default_setting_category' => 'cdr', 'default_setting_subcategory' => 'format',
         ]);
@@ -318,7 +347,14 @@ class FreshInstallDatabaseTest extends TestCase
         $catalog->seedDefaults($schema);
         $this->seed(RecommendedSettingsSeeder::class);
         app(DatabaseSeeder::class)->seedPermissions();
-        app(DatabaseSeeder::class)->createDefaultSettings();
+        app(DatabaseSeeder::class)->createDefaultSettings(initialInstall: true);
+        $this->assertSame('custom', (clone $passwords)->sole()->default_setting_value);
+        $this->assertSame($values['http_auth_username'], (clone $provision)
+            ->where('default_setting_subcategory', 'http_auth_username')->sole()->default_setting_value);
+        $this->assertSame($values['admin_password'], (clone $provision)
+            ->where('default_setting_subcategory', 'admin_password')->sole()->default_setting_value);
+        $this->assertFalse((clone $provision)->where('default_setting_subcategory', 'http_auth_enabled')
+            ->sole()->default_setting_enabled);
         $this->artisan('menu:create-fspbx')->assertSuccessful();
         $this->artisan('menu:create-fspbx', ['--update' => true])->assertSuccessful();
         $this->assertDatabaseCount('v_menus', 2);

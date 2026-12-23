@@ -93,7 +93,7 @@ class DatabaseSeeder extends Seeder
      *
      * @return void
      */
-    public function run()
+    public function run(bool $initialInstall = false)
     {
         Model::unguard();
 
@@ -103,7 +103,7 @@ class DatabaseSeeder extends Seeder
 
         $this->seedPermissions();
 
-        $this->createDefaultSettings();
+        $this->createDefaultSettings($initialInstall);
         $this->updateLegacyMenuLinks();
 
         $this->createProFeatures();
@@ -619,7 +619,6 @@ class DatabaseSeeder extends Seeder
         ];
         if (Schema::hasTable('v_database_transactions')) {
             $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_view'];
-            $permissions[] = ['application_name' => 'Database Transactions', 'permission_name' => 'database_transaction_edit'];
         }
         foreach (self::APPLICATION_PERMISSIONS as $uuid => $app) {
             foreach (array_keys($app['permissions']) as $name) {
@@ -1364,7 +1363,6 @@ class DatabaseSeeder extends Seeder
 
         if (Schema::hasTable('v_database_transactions')) {
             $permissionsByGroup['superadmin'][] = 'database_transaction_view';
-            $permissionsByGroup['superadmin'][] = 'database_transaction_edit';
         }
 
         // Grant newly registered permissions to their global groups. Preserve revocations on retries.
@@ -1434,6 +1432,14 @@ class DatabaseSeeder extends Seeder
     {
         $settings = [
             [
+                'default_setting_category' => 'mobile_apps',
+                'default_setting_subcategory' => 'mobile_app_provider',
+                'default_setting_name' => 'text',
+                'default_setting_value' => 'ringotel',
+                'default_setting_enabled' => true,
+                'default_setting_description' => 'Default provider for new mobile app users. Choose ringotel or fonimo.',
+            ],
+            [
                 'default_setting_category'      => 'mobile_apps',
                 'default_setting_subcategory'   => 'apple_store_link',
                 'default_setting_name'          => 'text',
@@ -1475,19 +1481,75 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'default_setting_category'      => 'mobile_apps',
-                'default_setting_subcategory'   => 'mobile_app_conn_protocol',
+                'default_setting_subcategory'   => 'ringotel_conn_protocol',
                 'default_setting_name'          => 'text',
                 'default_setting_value'         => 'sip',
                 'default_setting_enabled'       => true,
-                'default_setting_description'   => "Options: sip or sip-tcp or sips or DNS-NAPTR",
+                'default_setting_description'   => "Transport for new Ringotel connections. Options: sip or sip-tcp or sips or DNS-NAPTR",
             ],
             [
                 'default_setting_category'      => 'mobile_apps',
-                'default_setting_subcategory'   => 'mobile_app_proxy',
+                'default_setting_subcategory'   => 'ringotel_proxy',
                 'default_setting_name'          => 'text',
                 'default_setting_value'         => "",
                 'default_setting_enabled'       => true,
-                'default_setting_description'   => "",
+                'default_setting_description'   => "Outbound proxy for new Ringotel connections",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_default_sip_domain',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "SIP domain for new Fonimo customers",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_default_sip_port',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "SIP port for new Fonimo customers. Leave blank to use the account's SIP port.",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_conn_protocol',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => 'udp',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "Transport for new Fonimo customers. Options: udp or tcp or tls",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_proxy',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "Outbound proxy for new Fonimo customers",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_default_chat_domain',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "Chat domain for new Fonimo customers",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_apple_store_link',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "App Store link in the Fonimo welcome email",
+            ],
+            [
+                'default_setting_category'      => 'mobile_apps',
+                'default_setting_subcategory'   => 'fonimo_google_play_link',
+                'default_setting_name'          => 'text',
+                'default_setting_value'         => "",
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => "Google Play link in the Fonimo welcome email",
             ],
             [
                 'default_setting_category'      => 'mobile_apps',
@@ -1840,7 +1902,7 @@ class DatabaseSeeder extends Seeder
         ], 'User Logs', '582a13cf-7d75-4ea3-b2d9-60914352d76e');
     }
 
-    public function createDefaultSettings(): void
+    public function createDefaultSettings(bool $initialInstall = false): void
     {
         $settings = [
             [
@@ -3819,6 +3881,70 @@ class DatabaseSeeder extends Seeder
         }
 
         // Older installations may already have added this provisioning variable as text.
+        // Do not enable authentication or generate credentials during app:update.
+        // RecommendedSettingsSeeder owns enabled and http_domain_filter.
+        if ($initialInstall) {
+            $random = new \Random\Randomizer();
+            $alphabet = '0123456789abcdefghijkmnopqrstuvwxyzABCDEFGHIJKLMNPQRSTUVWXYZ';
+            $provision = [
+                'http_auth_type' => ['27b7ccfd-58d7-409c-80ff-cca014349d70', 'text', 'digest', true, 'Choose basic or digest authentication.'],
+                'http_auth_username' => ['c6a5b05b-210d-484f-bbb6-c1dd2223992e', 'text', $random->getBytesFromString($alphabet, 20), true, ''],
+                'http_auth_password' => ['ed380d7d-b3b8-40b4-8528-f10d521ddef0', 'array', $random->getBytesFromString($alphabet, 30), true, ''],
+                'http_auth_enabled' => ['c998c762-6a43-4911-a465-a9653eeb793d', 'boolean', 'true', true, ''],
+                'admin_name' => ['a5323190-b733-49c1-99c4-396ab8950bb8', 'text', 'admin', true, ''],
+                'admin_password' => ['ae3f809e-81af-4ed4-82f7-275251210d3a', 'text', $random->getBytesFromString('0123456789', 6), true, ''],
+                'voicemail_number' => ['559cd2d6-8ca0-4e6e-ae9d-565c8eed898d', 'text', '*97', true, ''],
+                'outbound_proxy_primary' => ['c104cf6e-722b-4994-8f3e-2a368aa11715', 'text', '', false, ''],
+                'outbound_proxy_secondary' => ['ebfc19c9-cec1-4596-a0ee-582d3f4a0392', 'text', '', false, ''],
+                'server_address_primary' => ['58527906-a809-4699-a65c-fa8cc6771e35', 'text', '', false, ''],
+                'server_address_secondary' => ['94b98bb3-bb63-4059-9a3a-6855ee4b0441', 'text', '', false, ''],
+                'line_sip_port' => ['a9dc7f4a-0a19-40cb-829a-093bf81d00db', 'numeric', '5060', true, ''],
+                'line_sip_transport' => ['472300e4-267a-4f0d-83ab-04d2017c7d0f', 'text', 'tcp', true, ''],
+                'line_register_expires' => ['5bc38b86-089f-44cb-9fff-38be38c497e8', 'numeric', '120', true, ''],
+                'daylight_savings_enabled' => ['17fe1190-2a81-47e1-8b56-32f6ae8093f7', 'boolean', 'true', true, ''],
+                'daylight_savings_start_month' => ['5aa7f396-d742-48f1-b53f-c609b9a6759a', 'text', '3', true, ''],
+                'daylight_savings_start_day' => ['7d742914-9c55-4cee-a295-c19501389f41', 'text', '10', true, ''],
+                'daylight_savings_start_weekday' => ['ef0ad392-8956-4355-bf44-48d8712c74c1', 'text', '7', true, ''],
+                'daylight_savings_start_time' => ['7b444c2f-bed7-4da5-8cf3-4cc79df8625f', 'text', '2', true, ''],
+                'daylight_savings_stop_month' => ['f8e7b78b-1b84-42da-9e14-ec03dbb67c52', 'text', '11', true, ''],
+                'daylight_savings_stop_day' => ['6f4a9657-e130-4003-bc96-22a1312d76f4', 'text', '5', true, ''],
+                'daylight_savings_stop_weekday' => ['e7942398-3d32-4a32-924f-e61bf31299fa', 'text', '7', true, ''],
+                'daylight_savings_stop_time' => ['d3e72ae2-b887-443d-8523-96726343bb55', 'text', '2', true, ''],
+                'contact_users' => ['6c4430f6-3713-4c8b-9da3-eaf1705d7dc3', 'boolean', 'true', false, ''],
+                'contact_groups' => ['c5196771-f408-40b3-81c7-b4ce525620c3', 'boolean', 'true', false, ''],
+                'contact_extensions' => ['8854358d-c6a4-4eeb-b21b-37ced80a4fbb', 'boolean', 'true', false, 'Include extensions in provisioned phone directories.'],
+                'ntp_server_primary' => ['48dd60fe-d7de-417c-85c4-2d2d897a709c', 'text', 'pool.ntp.org', true, ''],
+                'ntp_server_secondary' => ['7bcc3c26-ac55-4934-be9f-e0edfbc7193b', 'text', '2.us.pool.ntp.org', true, ''],
+                'nway_conference' => ['203711b9-1d2a-4b52-9d8c-d6f23b451d8f', 'text', 'true', false, 'Enable network conferencing for supported phones.'],
+                'vtech_vlan_wan_enable' => ['b20b6547-14a8-416b-a5b1-990524a1afac', 'text', '0', false, 'Enable vlan=1'],
+                'vtech_vlan_wan_id' => ['cfa6d612-906d-414e-9e1f-639e2eaa493e', 'text', '1', false, 'VLAN ID'],
+                'vtech_vlan_wan_priority' => ['ee208229-d66c-46b6-9286-3cd4edda7628', 'text', '0', false, 'VLAN Priority'],
+                'stun_server' => ['ce5bf781-bb48-480a-b144-4fa466842fa1', 'text', '', false, 'STUN server address'],
+                'stun_port' => ['d39b97ea-fc69-4a42-af30-628cf6139e0b', 'numeric', '3478', false, 'STUN server port'],
+                'user_name' => ['95cf4a31-f40b-417d-884b-e0512a89d74b', 'text', 'user', false, 'User level username for endpoint embedded web server.'],
+                'user_password' => ['2672dbbc-2834-4e95-9ea9-e9ff6dc07838', 'text', '', false, 'User level password for endpoint embedded web server.'],
+            ];
+
+            // A retry must preserve renamed defaults, other credential types and password lists.
+            $existing = DefaultSettings::where('default_setting_category', 'provision')
+                ->orWhereIn('default_setting_uuid', array_column($provision, 0))
+                ->pluck('default_setting_subcategory', 'default_setting_uuid')->all();
+            foreach ($provision as $key => [$uuid, $type, $value, $enabled, $description]) {
+                if (array_key_exists($uuid, $existing) || in_array($key, $existing, true)) {
+                    continue;
+                }
+                $settings[] = [
+                    'default_setting_uuid' => $uuid,
+                    'default_setting_category' => 'provision',
+                    'default_setting_subcategory' => $key,
+                    'default_setting_name' => $type,
+                    'default_setting_value' => $value,
+                    'default_setting_enabled' => $enabled,
+                    'default_setting_description' => $description,
+                ];
+            }
+        }
+
         $ringCountSetting = 'grandstream_ht8x1_fxo_number_of_rings';
         if (!DefaultSettings::where('default_setting_category', 'provision')
             ->where('default_setting_subcategory', $ringCountSetting)->exists()) {
@@ -3876,7 +4002,7 @@ class DatabaseSeeder extends Seeder
             $key = "{$s['default_setting_category']}|{$s['default_setting_subcategory']}|{$s['default_setting_name']}";
             if (!isset($existingLookup[$key])) {
                 $toInsert[] = [
-                    'default_setting_uuid'        => (string) Str::uuid(),
+                    'default_setting_uuid'        => $s['default_setting_uuid'] ?? (string) Str::uuid(),
                     'default_setting_category'    => $s['default_setting_category'],
                     'default_setting_subcategory' => $s['default_setting_subcategory'],
                     'default_setting_name'        => $s['default_setting_name'],

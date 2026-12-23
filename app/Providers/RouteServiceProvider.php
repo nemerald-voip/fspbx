@@ -38,6 +38,10 @@ class RouteServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         $this->routes(function () {
+            // Phones do not participate in browser sessions or CSRF.
+            Route::middleware('throttle:provision')
+                ->group(base_path('routes/provision/web.php'));
+
             Route::prefix('api')
                 ->middleware('api')
                 ->namespace($this->namespace)

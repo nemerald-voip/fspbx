@@ -24,6 +24,8 @@ class Handler extends ExceptionHandler
 {
     public function register(): void
     {
+        $this->dontFlash(['fonimo_jwt', 'fonimo_api_key']);
+
         // Keep the original exception for queue retries and Horizon, but log
         // expected mail delivery errors once without Laravel's stack trace.
         $this->reportable(function (TransportExceptionInterface $e) {

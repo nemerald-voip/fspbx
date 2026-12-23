@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Models\DefaultSettings;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\URL;
@@ -10,6 +11,9 @@ class AppCredentials extends BaseMailable
 {
     public function __construct(array $attributes)
     {
+        $attributes += DefaultSettings::where('default_setting_category', 'mobile_apps')
+            ->whereIn('default_setting_subcategory', ['apple_store_link', 'windows_link', 'google_play_link', 'mac_link'])
+            ->pluck('default_setting_value', 'default_setting_subcategory')->all();
         $payload = json_encode([
             'domain' => $attributes['domain'] ?? '',
             'username' => $attributes['username'] ?? '',

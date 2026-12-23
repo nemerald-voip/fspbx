@@ -91,6 +91,7 @@ class RingotelApiServiceDndCodesTest extends TestCase
             'desktop_app_delay' => false,
             'pbx_features' => true,
             'voicemail_extension' => '*97',
+            'voicemail_allow_unsolicited_notifications' => false,
             'dnd_on_code' => '*78',
             'dnd_off_code' => '*79',
             'cf_on_code' => '*72',

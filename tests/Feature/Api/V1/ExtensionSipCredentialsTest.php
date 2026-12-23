@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Events\ExtensionUpdated;
 use App\Http\Controllers\Api\V1\ExtensionController;
+use App\Imports\ExtensionsImport;
 use App\Jobs\UpdateAppSettings;
 use App\Models\Extensions;
 use App\Models\FusionCache;
@@ -257,9 +258,9 @@ class ExtensionSipCredentialsTest extends TestCase
         $this->assertDatabaseHas('v_device_lines', ['domain_uuid' => self::FOREIGN, 'password' => 'original-'.self::FOREIGN]);
         $this->assertDatabaseHas('v_device_lines', ['external_line' => 't', 'password' => 'external-password']);
         Queue::assertPushed(UpdateAppSettings::class, 1);
-        Queue::assertPushed(UpdateAppSettings::class, fn ($job) => $job->attributes === [
-            'user_id' => 'user-'.self::DOMAIN, 'org_id' => 'org-'.self::DOMAIN, 'password' => $password, 'no_email' => true,
-        ] && $job->afterCommit === true);
+        Queue::assertPushed(UpdateAppSettings::class, fn ($job) => $job->domain === self::DOMAIN
+            && $job->provider === 'ringotel' && $job->action === 'password' && $job->afterCommit === true
+            && ! str_contains(serialize($job), $password));
         $this->assertDatabaseHas('mobile_app_users', ['domain_uuid' => self::DOMAIN, 'status' => '-1']);
         $this->assertFileDoesNotExist($this->cacheFile());
         $this->assertFileExists($this->cacheFile(true));
@@ -362,21 +363,26 @@ class ExtensionSipCredentialsTest extends TestCase
         $this->assertDatabaseHas('v_extensions', ['extension_uuid' => self::FOREIGN_EXTENSION, 'user_context' => 'foreign.example.test']);
     }
 
-    public function test_only_public_ports_can_be_created_or_edited_with_a_blank_caller_name(): void
+    public function test_api_allows_blank_names_in_any_context_and_preserves_omitted_names(): void
     {
         $this->createExtensionWriteTables();
-        $this->grant('extension_add', 'extension_user_context');
+        $this->grant('extension_add');
         $url = '/api/v1/domains/'.self::DOMAIN.'/extensions';
         $payload = ['extension' => '2121', 'voicemail_enabled' => false];
-        $this->postJson($url, $payload)->assertStatus(400)->assertJsonPath('error.param', 'directory_first_name');
-        $uuid = $this->postJson($url, $payload + ['user_context' => 'public'])->assertCreated()->json('extension_uuid');
-        $port = $url.'/'.$uuid;
-        $this->patchJson($port, ['directory_first_name' => 'Copper'])->assertOk();
-        $this->patchJson($port, ['directory_first_name' => null, 'directory_last_name' => null])->assertOk();
-        $this->assertDatabaseHas('v_extensions', ['extension_uuid' => $uuid, 'effective_caller_id_name' => '']);
-        $this->patchJson($port, ['user_context' => 'local.example.test'])->assertStatus(400)->assertJsonPath('error.param', 'directory_first_name');
-        $this->patchJson($port, ['user_context' => 'local.example.test', 'directory_first_name' => 'Desk'])->assertOk();
-        $this->patchJson($port, ['directory_first_name' => null])->assertStatus(400);
+        $uuid = $this->postJson($url, $payload)->assertCreated()->json('extension_uuid');
+        $extension = $url.'/'.$uuid;
+        $this->assertDatabaseHas('v_extensions', ['extension_uuid' => $uuid, 'user_context' => 'local.example.test', 'effective_caller_id_name' => '']);
+        $this->patchJson($extension, ['directory_first_name' => 'Alex', 'directory_last_name' => 'Smith'])->assertOk();
+        $this->patchJson($extension, ['directory_last_name' => 'Jones'])->assertOk()->assertJsonPath('effective_caller_id_name', 'Alex Jones');
+        $this->patchJson($extension, ['directory_first_name' => null])->assertOk()->assertJsonPath('effective_caller_id_name', 'Jones');
+        $this->patchJson($extension, ['directory_last_name' => ''])->assertOk()->assertJsonPath('effective_caller_id_name', '');
+        $this->patchJson($extension, ['directory_first_name' => str_repeat('a', 61)])->assertStatus(400)->assertJsonPath('error.param', 'directory_first_name');
+
+        $this->grant('extension_user_context');
+        $this->patchJson($extension, ['user_context' => 'public'])->assertOk();
+        $this->patchJson($extension, ['user_context' => 'local.example.test'])->assertOk();
+        $this->assertDatabaseHas('v_extensions', ['extension_uuid' => $uuid, 'user_context' => 'local.example.test', 'effective_caller_id_name' => '']);
+        $this->postJson($url, ['extension' => '2122', 'voicemail_enabled' => false, 'user_context' => 'public', 'directory_first_name' => null])->assertCreated();
     }
 
     public function test_password_reset_clears_the_registration_cache_for_a_public_context_extension(): void
@@ -387,36 +393,58 @@ class ExtensionSipCredentialsTest extends TestCase
         $this->assertFileExists($this->cacheFile(true));
     }
 
-    public function test_web_form_allows_blank_names_only_for_the_effective_public_context(): void
+    public function test_web_forms_allow_unnamed_extensions_before_and_after_changing_context(): void
     {
         $this->createExtensionWriteTables();
         session(['domain_uuid' => self::DOMAIN, 'domain_name' => 'local.example.test', 'permissions' => []]);
         $validate = function (string $method, array $input) {
             $class = $method === 'POST' ? \App\Http\Requests\StoreExtensionRequest::class : \App\Http\Requests\UpdateExtensionRequest::class;
-            $request = $class::create('/extensions/'.self::EXTENSION, $method, $input + ['directory_first_name' => null, 'extension' => '1001']);
-            $route = (new \Illuminate\Routing\Route($method, 'extensions/{extension}', fn () => null))->bind($request);
-            $request->setRouteResolver(fn () => $route);
+            $request = $class::create('/extensions', $method, $input + ['extension' => '2121']);
             $request->setContainer(app());
             $request->prepareForValidation();
-            $this->assertSame('', $request->input('effective_caller_id_name'));
-            return validator($request->all(), ['directory_first_name' => $request->rules()['directory_first_name']])->passes();
+            return validator($request->all(), $request->rules());
         };
-        $this->assertFalse($validate('POST', ['user_context' => 'public']));
-        $this->assertFalse($validate('PUT', ['user_context' => 'public']));
-        DB::table('v_extensions')->where('extension_uuid', self::EXTENSION)->update(['user_context' => 'public']);
-        $this->assertTrue($validate('PUT', []));
+
+        $blank = ['directory_first_name' => null, 'directory_last_name' => null];
+        $created = $validate('POST', $blank)->validated();
+        $this->assertSame('local.example.test', $created['user_context']);
+        $this->assertSame('', $created['effective_caller_id_name']);
+        $this->assertSame('local.example.test', $validate('POST', ['user_context' => 'public'])->validated()['user_context']);
+        $this->assertSame('Smith', $validate('POST', ['directory_last_name' => 'Smith'])->validated()['effective_caller_id_name']);
+
+        foreach (['POST', 'PUT'] as $method) {
+            $this->assertTrue($validate($method, [])->passes());
+            $this->assertTrue($validate($method, $blank)->passes());
+            $this->assertTrue($validate($method, ['directory_first_name' => str_repeat('a', 61)])->errors()->has('directory_first_name'));
+        }
+
         session(['permissions' => [(object) ['permission_name' => 'extension_user_context']]]);
-        $this->assertTrue($validate('POST', ['user_context' => 'public']));
-        $this->assertTrue($validate('PUT', ['user_context' => 'public']));
-        $this->assertFalse($validate('PUT', ['user_context' => 'local.example.test']));
+        $this->assertTrue($validate('PUT', $blank + ['user_context' => 'public'])->passes());
+        $this->assertTrue($validate('PUT', $blank + ['user_context' => 'local.example.test'])->passes());
     }
 
-    public function test_scribe_describes_the_optional_context_on_both_extension_write_routes(): void
+    public function test_extension_import_accepts_blank_and_omitted_first_names(): void
+    {
+        $this->createExtensionWriteTables();
+        session(['domain_uuid' => self::DOMAIN, 'domain_name' => 'local.example.test']);
+        $import = new ExtensionsImport();
+        $rows = [
+            $import->prepareForValidation(['extension' => '2121', 'first_name' => '   '], 2),
+            $import->prepareForValidation(['extension' => '2122', 'last_name' => 'Smith'], 3),
+        ];
+
+        $this->assertTrue(validator($rows, $import->rules())->passes());
+    }
+
+    public function test_scribe_describes_optional_names_and_context_on_both_extension_write_routes(): void
     {
         $url = '/api/v1/domains/'.self::DOMAIN.'/extensions';
         foreach (['POST' => $url, 'PATCH' => $url.'/'.self::EXTENSION] as $method => $path) {
             $route = app('router')->getRoutes()->match(Request::create($path, $method));
             $parameters = (new Extractor())->processRoute($route)->bodyParameters;
+            $this->assertFalse($parameters['directory_first_name']->required);
+            $this->assertTrue($parameters['directory_first_name']->nullable);
+            $this->assertStringNotContainsString('required unless', $parameters['directory_first_name']->description);
             $this->assertSame('user_context', array_key_last($parameters));
             if ($method === 'POST') {
                 $this->assertSame(['extension', 'voicemail_enabled', 'directory_first_name'], array_slice(array_keys($parameters), 0, 3));
@@ -478,10 +506,14 @@ class ExtensionSipCredentialsTest extends TestCase
         Schema::create('v_groups', fn (Blueprint $table) => $table->string('group_uuid'));
         Schema::create('v_domain_settings', function (Blueprint $table) {
             $table->string('domain_uuid');
+            $table->string('domain_setting_category');
+            $table->string('domain_setting_value')->nullable();
             $table->string('domain_setting_subcategory');
             $table->string('domain_setting_enabled');
         });
         Schema::create('v_default_settings', function (Blueprint $table) {
+            $table->string('default_setting_category');
+            $table->string('default_setting_value')->nullable();
             $table->string('default_setting_subcategory');
             $table->string('default_setting_enabled');
         });

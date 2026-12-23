@@ -25,7 +25,7 @@ The SIP firewall service watches for rejected credentials when phones register o
 
 The firewall **whitelists IP addresses and subnets** that have an **Allow** entry in **Advanced → Access Control**. These addresses are exempt from automatic SIP blocks. The firewall also checks for registered phones and recent successful web logins from the same address, which helps protect offices that share a public IP. [Whitelist an office address in Access Control](./03-access-control.md#whitelist-an-office-address)
 
-For a SIP trunk, enter the carrier’s incoming addresses on the gateway’s **Provider IPs** tab. FS PBX adds them to the providers access control list (ACL). [Provider IPs for IP-authenticated trunks](../04-getting-started/09-gateways.md#provider-ips-for-ip-authenticated-trunks)
+For a SIP trunk, enter the carrier’s incoming addresses on the gateway’s **Provider IPs** tab. FS PBX adds them to the providers access control list (ACL). [Provider IPs for IP-authenticated trunks](../04-getting-started/11-gateways.md#provider-ips-for-ip-authenticated-trunks)
 
 ## Unblock a known phone or office
 

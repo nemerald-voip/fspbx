@@ -7,7 +7,7 @@ print_error(){ echo -e "${RED}$1${RESET}"; }
 print_warn(){ echo -e "${YELLOW}$1${RESET}"; }
 has_cmd(){ command -v "$1" >/dev/null 2>&1; }
 
-readonly php84_minimum_version="8.4.28"
+readonly php84_minimum_version="8.4.29"
 
 require_root() {
   if [ "${EUID:-$(id -u)}" -ne 0 ]; then
@@ -55,11 +55,8 @@ normalize_sury_repo() {
 
   write_sury_key_noninteractive
 
-  local codename
-  codename="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
-
   cat > /etc/apt/sources.list.d/php-sury.list <<EOF
-deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ ${codename} main
+deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ ${VERSION_CODENAME} main
 EOF
 
   apt-get update -y
@@ -140,7 +137,7 @@ check_php84_versions() {
 }
 
 upgrade_php84_packages() {
-  local ID="" VERSION_ID="" package status source version package_rows
+  local package status source version package_rows
   local -a packages=()
   local -a apt_options=(
     -o DPkg::Lock::Timeout=60
@@ -150,15 +147,6 @@ upgrade_php84_packages() {
     -o Dpkg::Options::=--force-confdef
     -o Dpkg::Options::=--force-confold
   )
-
-  . /etc/os-release
-  case "${ID}:${VERSION_ID}" in
-    debian:11|debian:12|debian:13) ;;
-    *)
-      print_error "PHP package upgrade supports Debian 11, 12, and 13. Check PHP security updates manually."
-      return 1
-      ;;
-  esac
 
   export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 
@@ -232,16 +220,27 @@ if [[ $# -gt 0 ]]; then
     check_php84_versions
     exit 0
   fi
-  if [[ $# -eq 1 && "$1" == --upgrade-only ]]; then
-    require_root
-    upgrade_php84_packages
-    exit 0
+  if [[ $# -ne 1 || "$1" != --upgrade-only ]]; then
+    print_error "Usage: bash $0 [--upgrade-only|--check-version]"
+    exit 1
   fi
-  print_error "Usage: bash $0 [--upgrade-only|--check-version]"
-  exit 1
 fi
 
 require_root
+. /etc/os-release
+case "${ID:-}:${VERSION_ID:-}" in
+  debian:12|debian:13) ;;
+  *)
+    print_error "PHP installation and upgrades require Debian 12 or 13."
+    exit 1
+    ;;
+esac
+
+if [[ "${1:-}" == --upgrade-only ]]; then
+  upgrade_php84_packages
+  exit 0
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 
 print_success "Starting PHP 8.4 installation..."

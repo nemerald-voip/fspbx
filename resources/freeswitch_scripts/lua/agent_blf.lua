@@ -19,6 +19,7 @@ local AGENT_PREFIX = "agent"
 local BREAK_PREFIX = "break"
 
 local Database = require "resources.functions.database"
+local blf_gc = require "lua.blf_gc"
 
 local function log(level, msg)
     freeswitch.consoleLog(level, "[agent_blf] " .. msg .. "\n")
@@ -295,6 +296,8 @@ local function main()
             local ev = consumer_probe:pop(0)
             if not ev then break end
             pcall(handle_probe, ev)
+            ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
@@ -303,10 +306,13 @@ local function main()
             local cc_ev = consumer_callcenter:pop(0)
             if not cc_ev then break end
             pcall(handle_callcenter_event, cc_ev)
+            cc_ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
         if not did_something then
+            blf_gc.idle()
             freeswitch.msleep(50)
         end
     end

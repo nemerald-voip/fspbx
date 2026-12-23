@@ -8,6 +8,7 @@ use FilesystemIterator;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use JsonException;
 use RuntimeException;
@@ -18,6 +19,10 @@ final class CdrSpool
     private string $directory;
     private array $settings = [];
     private array $extraFields = [];
+    private array $extraTypes = [];
+    private bool $diagnostics;
+    private bool $sqlFailure = false;
+    private static bool $warnedDiagnosticsOff = false;
 
     public function __construct(
         private readonly CdrRecord $records,
@@ -36,14 +41,24 @@ final class CdrSpool
                 $this->settings[$key] = $row->default_setting_value;
             }
         }
-        if ($this->extraFields) {
-            $columns = Schema::getColumnListing('v_xml_cdr');
-            $this->extraFields = array_filter($this->extraFields, static function ($path) use ($columns) {
-                $parts = explode(',', $path);
-                $column = trim(end($parts));
-                return $column !== 'json' && in_array($column, $columns, true);
-            });
+        // The worker reloads this regularly, so a migration takes effect without a restart.
+        $columns = array_column(Schema::getColumns('v_xml_cdr'), 'type_name', 'name');
+        $this->diagnostics = isset($columns['cdr_diagnostics']);
+        if ($this->diagnostics) {
+            self::$warnedDiagnosticsOff = false;
+        } elseif ($columns && !self::$warnedDiagnosticsOff) {
+            self::$warnedDiagnosticsOff = true;
+            Log::warning('CDR importer: Selected diagnostics are off until the CDR diagnostics migration is applied on this server.');
         }
+        $this->extraFields = array_filter($this->extraFields, function ($path) use ($columns) {
+            $parts = explode(',', $path);
+            $column = trim(end($parts));
+            if (in_array($column, ['json', 'xml', 'cdr_diagnostics'], true) || !isset($columns[$column])) {
+                return false;
+            }
+            $this->extraTypes[$column] = $columns[$column];
+            return true;
+        });
         $log = $this->settings['switch.log'] ?? '';
         if (! str_starts_with($log, '/')) {
             throw new RuntimeException('The switch.log directory setting is missing or invalid.');
@@ -53,6 +68,7 @@ final class CdrSpool
 
     public function batch(int $limit, int $stableMicros, int $maxBytes, callable $stopping, callable $warning): int
     {
+        $this->sqlFailure = false;
         $files = $this->pendingFiles($limit, $stopping);
         if (! $files) {
             return 0;
@@ -69,6 +85,11 @@ final class CdrSpool
             }
         }
         return $processed;
+    }
+
+    public function hadSqlFailure(): bool
+    {
+        return $this->sqlFailure;
     }
 
     private function pendingFiles(int $limit, callable $stopping): array
@@ -142,6 +163,7 @@ final class CdrSpool
                 throw $e;
             }
             $this->quarantine($path, 'sql');
+            $this->sqlFailure = true;
             $warning('Invalid CDR field moved to failed/sql: '.$name.' (SQLSTATE '.$e->getCode().')');
         } finally {
             fclose($stream);
@@ -153,7 +175,17 @@ final class CdrSpool
     {
         $doc = new CdrDocument($contents);
         $leg = str_starts_with(basename($path), 'a_') ? 'a' : 'b';
-        $row = $this->records->build($doc, $leg, $this->settings['switch.recordings'] ?? '', $this->extraFields);
+        $row = $this->records->build($doc, $leg, $this->settings['switch.recordings'] ?? '', $this->extraFields,
+            function (string $column, string $value) use ($warning): bool {
+                if (!self::validExtra($this->extraTypes[$column], $value)) {
+                    $warning('Skipped invalid optional CDR field '.$column.'.');
+                    return false;
+                }
+                return true;
+            });
+        if ($this->diagnostics) {
+            $row['cdr_diagnostics'] = CdrDiagnostics::encode($doc);
+        }
         $row['insert_date'] = DB::raw('CURRENT_TIMESTAMP');
 
         if (($this->settings['cdr.storage'] ?? null) === 'db' && ($this->settings['cdr.format'] ?? null) === 'xml') {
@@ -189,6 +221,32 @@ final class CdrSpool
         if (! unlink($path)) {
             throw new RuntimeException('Unable to acknowledge CDR '.basename($path));
         }
+    }
+
+    private static function validExtra(string $type, string $value): bool
+    {
+        if (str_contains($value, "\0") || !mb_check_encoding($value, 'UTF-8')) {
+            return false;
+        }
+        $number = trim($value);
+        if (in_array($type, ['int2', 'int4', 'int8'], true)) {
+            if (!preg_match('/^[+-]?[0-9]+$/D', $number)) {
+                return false;
+            }
+            $max = match ($type) {
+                'int2' => 32767, 'int4' => 2147483647, 'int8' => PHP_INT_MAX,
+            };
+            $digits = ltrim($number, '+-0') ?: '0';
+            $normal = $digits !== '0' && $number[0] === '-' ? '-'.$digits : $digits;
+            return filter_var($normal, FILTER_VALIDATE_INT, ['options' => [
+                'min_range' => -$max - 1, 'max_range' => $max,
+            ]]) !== false;
+        }
+        if (in_array($type, ['numeric', 'float4', 'float8'], true)) {
+            return is_numeric($number) && is_finite((float) $number)
+                && ($type !== 'float4' || abs((float) $number) <= 3.40282346e38);
+        }
+        return true;
     }
 
     private function quarantine(string $path, string $reason): void

@@ -15,6 +15,9 @@ class ImportCdr extends Command
         {--stable-us= : File stability interval} {--max-bytes= : File size limit}';
     protected $description = 'Import local FreeSWITCH call detail records into PostgreSQL';
 
+    // Pick up new CDR columns and changed settings without a restart.
+    private const RELOAD_SECONDS = 60;
+
     public function handle(): int
     {
         $options = [];
@@ -35,13 +38,17 @@ class ImportCdr extends Command
             return $stopping;
         };
         $spool = null;
+        $loadedAt = 0;
         do {
             try {
-                $spool ??= app(CdrSpool::class);
+                if ($spool === null || time() - $loadedAt >= self::RELOAD_SECONDS) {
+                    $spool = app(CdrSpool::class);
+                    $loadedAt = time();
+                }
                 $count = $spool->batch($options['batch'], $options['stable-us'], $options['max-bytes'],
                     $shouldStop, $this->importWarning(...));
                 if ($this->option('once')) {
-                    return self::SUCCESS;
+                    return $spool->hadSqlFailure() ? self::FAILURE : self::SUCCESS;
                 }
                 if (!$stopping && $count < $options['batch']) {
                     usleep($options['sleep-us']);

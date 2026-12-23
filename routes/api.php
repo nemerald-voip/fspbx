@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountSettingsController;
 use App\Http\Controllers\AppsController;
+use App\Http\Controllers\MobileAppSettingsController;
 use App\Http\Controllers\AccessControlController;
 use App\Http\Controllers\AiAgentController;
 use App\Http\Controllers\AiProviderIntegrationController;
@@ -540,7 +541,6 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
     // Database Transactions
     Route::get('database-transactions/data', [DatabaseTransactionController::class, 'getData'])->name('database-transactions.data');
     Route::get('database-transactions/{database_transaction}', [DatabaseTransactionController::class, 'show'])->name('database-transactions.show');
-    Route::post('database-transactions/{database_transaction}/undo', [DatabaseTransactionController::class, 'undo'])->name('database-transactions.undo');
 
     // Devices 
     Route::post('devices', [DeviceController::class, 'store'])->name('devices.store');
@@ -594,7 +594,16 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
     Route::post('/call-webhooks/rotate-secret', [CallWebhookController::class, 'rotateSecret'])->name('call-webhooks.rotate-secret');
     Route::delete('/call-webhooks', [CallWebhookController::class, 'destroy'])->name('call-webhooks.destroy');
 
-    // Ringotel account settings
+    // Mobile app account settings
+    Route::get('apps/summary', [MobileAppSettingsController::class, 'summary'])->name('apps.summary');
+    Route::get('apps/settings/{scope}', [MobileAppSettingsController::class, 'settings'])->name('apps.settings');
+    Route::put('apps/settings/{scope}', [MobileAppSettingsController::class, 'saveSettings'])->name('apps.settings.update');
+    Route::put('apps/default-provider', [MobileAppSettingsController::class, 'makeDefault'])->name('apps.default-provider');
+    Route::put('apps/accounts/provider', [MobileAppSettingsController::class, 'bulkProvider'])->name('apps.accounts.provider');
+    Route::get('apps/accounts/{domain}', [MobileAppSettingsController::class, 'account'])->whereUuid('domain')->name('apps.accounts.show');
+    Route::put('apps/accounts/{domain}', [MobileAppSettingsController::class, 'saveAccount'])->whereUuid('domain')->name('apps.accounts.update');
+    Route::get('apps/fonimo/customer', [MobileAppSettingsController::class, 'customerSettings'])->name('apps.fonimo.customer.show');
+    Route::match(['post', 'put', 'delete'], 'apps/fonimo/customer', [MobileAppSettingsController::class, 'customer'])->name('apps.fonimo.customer');
     Route::get('apps/data', [AppsController::class, 'getData'])->name('apps.data');
     Route::post('apps/select-all', [AppsController::class, 'selectAll'])->name('apps.select.all');
     Route::post('apps/item-options', [AppsController::class, 'getItemOptions'])->name('apps.item.options');
@@ -606,8 +615,6 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
     Route::post('/apps/connection/create', [AppsController::class, 'createConnection'])->name('apps.connection.create');
     Route::put('/apps/connection/update', [AppsController::class, 'updateConnection'])->name('apps.connection.update');
     Route::post('/apps/connection/delete', [AppsController::class, 'destroyConnection'])->name('apps.connection.destroy');
-    Route::post('/apps/token/get', [AppsController::class, 'getToken'])->name('apps.token.get');
-    Route::post('/apps/token/update', [AppsController::class, 'updateToken'])->name('apps.token.update');
     Route::post('/apps/sync-users', [AppsController::class, 'syncUsers'])->name('apps.users.sync');
 
     // Sansay Registrations
@@ -659,6 +666,7 @@ Route::group(['middleware' => ['auth:sanctum', 'api.cookie.auth']], function () 
     Route::post('/dialplans/item-options', [DialplanController::class, 'getItemOptions'])->name('dialplans.item.options');
     Route::post('/dialplans/outbound-routes/options', [DialplanController::class, 'getOutboundRouteOptions'])->name('dialplans.outbound-routes.options');
     Route::post('/dialplans/outbound-routes', [DialplanController::class, 'storeOutboundRoute'])->name('dialplans.outbound-routes.store');
+    Route::post('/dialplans/outbound-routes/copy-to-domain', [DialplanController::class, 'copyOutboundRoutesToDomain'])->name('dialplans.outbound-routes.copy-to-domain');
     Route::post('/dialplans/select-all', [DialplanController::class, 'selectAll'])->name('dialplans.select.all');
     Route::post('/dialplans/bulk-delete', [DialplanController::class, 'bulkDelete'])->name('dialplans.bulk.delete');
     Route::post('/dialplans/bulk-copy', [DialplanController::class, 'bulkCopy'])->name('dialplans.bulk.copy');

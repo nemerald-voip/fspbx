@@ -43,8 +43,8 @@ Before you begin, make sure you have:
 ### Step 2: Access Ringotel Settings in FS PBX
 
 1. Log in to your FS PBX admin interface
-2. Navigate to **Advanced → Ringotel App Settings**
-3. Open the Ringotel-related settings area
+2. Navigate to **Advanced → Mobile App Settings**
+3. Open the **Apps** tab and select **Connect** for **Ringotel** (**Settings** once it's connected)
 
 This is where you will connect FS PBX to your Ringotel account.
 
@@ -65,10 +65,12 @@ Replace `pbx.domain.com` with your actual FS PBX domain.
 
 After you have your API key, return to FS PBX and enter it into the Ringotel settings.
 
-1. In FS PBX, go to **Advanced → Ringotel App Settings**
-2. Open the **API Key** setting
+1. In FS PBX, go to **Advanced → Mobile App Settings**
+2. On the **Apps** tab, select **Connect** (or **Settings**) for **Ringotel** and open **API**
 3. Paste in your Ringotel API key
 4. Click **Save**
+
+The **Apps** tab shows Ringotel as **Connected** once the key is saved. The same screen holds the defaults used for new organizations and connections, such as region, transport, codecs and app features.
 
 ### What This Integration Does
 
@@ -100,13 +102,15 @@ If the integration is not working, verify the following:
 
 ## Part 2: Activate the FS PBX Domain for Ringotel Integration
 
+Ringotel is the default for new app users. If you changed the default, set **App for new users** to **Ringotel** on the account's **Overview** tab after setting it up. Changing the default leaves existing assignments in place.
+
 FS PBX can create the Ringotel organization for you directly from the dashboard.
 
-1. Go to **Advanced → Ringotel App Settings**
-2. Find the domain you want to activate
-3. Click **Activate**
-4. Fill in the required organization details
-5. Click **Next** to create the organization in Ringotel
+1. Go to **Advanced → Mobile App Settings**
+2. Find the account and select **Manage** (or **Set up**)
+3. Select **Ringotel** on the left
+4. Choose **Create a new organization** and select **Continue**. To use an organization that already exists in Ringotel, choose **Connect an existing organization** instead.
+5. Fill in the required organization details and select **Create organization**. The **Connections** section opens next.
 
 ### Required Fields
 
@@ -124,6 +128,8 @@ FS PBX can create the Ringotel organization for you directly from the dashboard.
 ## Part 3: Create a Connection Profile
 
 The connection profile defines how Ringotel connects to your FS PBX.
+
+In the account's **Ringotel → Connections** section, select **Add connection**.
 
 ### Required Settings
 

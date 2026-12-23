@@ -28,32 +28,6 @@ class SwitchVariablesSeeder extends Seeder
                 }
                 DB::table('v_vars')->insert($defaults);
             }
-
-            $iso = DB::table('v_default_settings')
-                ->where('default_setting_category', 'domain')
-                ->where('default_setting_subcategory', 'country')
-                ->where('default_setting_name', 'iso_code')
-                ->where('default_setting_enabled', 'true')
-                ->value('default_setting_value');
-            if (!$iso) {
-                return;
-            }
-            require public_path('resources/countries.php');
-            if (isset($countries[$iso])) {
-                $globalDefaults = DB::table('v_vars')->where('var_category', 'Defaults')
-                    ->where(fn ($query) => $query->whereNull('var_hostname')->orWhere('var_hostname', ''));
-                $names = $globalDefaults->pluck('var_name');
-                $order = (int) $globalDefaults->max('var_order');
-                foreach (['default_country' => 'isocode', 'default_countrycode' => 'countrycode', 'default_exitcode' => 'exitcode'] as $name => $key) {
-                    if ($names->contains($name)) {
-                        continue;
-                    }
-                    DB::table('v_vars')->insert([
-                        'var_uuid' => (string) Str::uuid(), 'var_category' => 'Defaults', 'var_name' => $name,
-                        'var_value' => $countries[$iso][$key], 'var_enabled' => 'true', 'var_order' => ++$order,
-                    ]);
-                }
-            }
         });
     }
 

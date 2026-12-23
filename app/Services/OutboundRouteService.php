@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 
 class OutboundRouteService
 {
-    private const APP_UUID = '8c914ec3-9fc0-8ab5-4cda-6c9288bdc9a3';
+    public const APP_UUID = '8c914ec3-9fc0-8ab5-4cda-6c9288bdc9a3';
 
     public function __construct(private DialplanService $dialplanService)
     {

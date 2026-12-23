@@ -15,6 +15,7 @@
 local VM_PREFIX = "vm"  -- user part starts with "vm"
 
 local Database = require "resources.functions.database"
+local blf_gc = require "lua.blf_gc"
 
 local function log(level, msg)
     freeswitch.consoleLog(level, "[vm_blf] " .. msg .. "\n")
@@ -317,6 +318,8 @@ local function main()
             local ev = consumer_registration:pop(0)
             if not ev then break end
             forget_registration(ev)
+            ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
@@ -325,6 +328,8 @@ local function main()
             if not ev then break end
             local ok, err = pcall(handle_message_query, ev)
             if not ok then log("ERR", "MESSAGE_QUERY failed: " .. tostring(err)) end
+            ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
@@ -333,6 +338,8 @@ local function main()
             local ev = consumer_probe:pop(0)
             if not ev then break end
             pcall(handle_probe, ev)
+            ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
@@ -342,10 +349,13 @@ local function main()
             if not mwi_ev then break end
             -- log("INFO", "Serialized Event: " .. mwi_ev:serialize() .. "\n")
             pcall(handle_mwi_event, mwi_ev)
+            mwi_ev = nil
+            blf_gc.processed()
             did_something = true
         end
 
         if not did_something then
+            blf_gc.idle()
             freeswitch.msleep(50)
         end
     end

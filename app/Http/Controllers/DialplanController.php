@@ -14,7 +14,9 @@ use App\Models\Gateways;
 use App\Services\DialplanService;
 use App\Services\FreeswitchEslService;
 use App\Services\GatewayReferenceResolver;
+use App\Services\OutboundRouteCopyService;
 use App\Services\OutboundRouteService;
+use App\Support\Localization\ValidationMessages;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -25,8 +27,6 @@ use Spatie\QueryBuilder\QueryBuilder;
 class DialplanController extends Controller
 {
     private const INBOUND_ROUTES_APP_UUID = 'c03b422e-13a8-bd1b-e42b-b6b9b4d27ce4';
-
-    private const OUTBOUND_ROUTES_APP_UUID = '8c914ec3-9fc0-8ab5-4cda-6c9288bdc9a3';
 
     private const DANGEROUS_APPLICATIONS = [
         'system',
@@ -52,13 +52,22 @@ class DialplanController extends Controller
         'voicemail',
     ];
 
-    public function index()
+    public function index(OutboundRouteCopyService $copies)
     {
         if (!userCheckPermission('dialplan_view')) {
             return redirect('/');
         }
 
+        $canCopy = request('category') === 'outbound' && $this->canCopyOutboundRoutes();
+
         return Inertia::render('Dialplans', [
+            'copyDomains' => $canCopy ? $copies->destinations()
+                ->orderBy('domain_name')
+                ->get(['domain_uuid', 'domain_name', 'domain_description'])
+                ->map(fn (Domain $domain) => [
+                    'value' => $domain->domain_uuid,
+                    'label' => $domain->domain_description ?: $domain->domain_name,
+                ]) : [],
             'routes' => [
                 'current_page' => route('dialplans.index'),
                 'data_route' => route('dialplans.data'),
@@ -70,10 +79,12 @@ class DialplanController extends Controller
                 'item_options' => route('dialplans.item.options'),
                 'outbound_route_options' => route('dialplans.outbound-routes.options'),
                 'outbound_route_store' => route('dialplans.outbound-routes.store'),
+                'copy_to_domain' => route('dialplans.outbound-routes.copy-to-domain'),
             ],
             'permissions' => [
                 'create' => userCheckPermission('dialplan_add'),
                 'create_outbound_route' => userCheckPermission('outbound_route_add'),
+                'copy_to_domain' => $canCopy,
                 'update' => userCheckPermission('dialplan_edit'),
                 'destroy' => userCheckPermission('dialplan_delete'),
                 'view_global' => userCheckPermission('dialplan_all'),
@@ -414,6 +425,43 @@ class DialplanController extends Controller
         }
     }
 
+    private function canCopyOutboundRoutes(): bool
+    {
+        return filled(session('domain_uuid')) && filled(session('domain_name'))
+            && userCheckPermission('dialplan_view')
+            && userCheckPermission('outbound_route_copy')
+            && userCheckPermission('outbound_route_add')
+            && userCheckPermission('domain_select');
+    }
+
+    public function copyOutboundRoutesToDomain(Request $request, OutboundRouteCopyService $copies): JsonResponse
+    {
+        abort_unless($this->canCopyOutboundRoutes(), 403, __('Access denied.'));
+
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1'],
+            'items.*' => ['required', 'uuid', 'distinct:ignore_case'],
+            'target_domain_uuid' => ['required', 'uuid'],
+        ], ValidationMessages::common(), [
+            'items' => __('Outbound Routes'),
+            'items.*' => __('Outbound Route'),
+            'target_domain_uuid' => __('Target domain'),
+        ]);
+
+        $result = $copies->copy($data['items'], $data['target_domain_uuid']);
+        $messages = ['success' => [trans_choice(
+            'Copied :count outbound route to :domain.|Copied :count outbound routes to :domain.',
+            $result['count'], ['domain' => $result['domain']]
+        )]];
+        if ($result['skipped']) {
+            $messages['duplicates'] = [trans_choice(
+                'Skipped :count duplicate route.|Skipped :count duplicate routes.', $result['skipped']
+            )];
+        }
+
+        return response()->json(['messages' => $messages, ...$result], $result['count'] ? 201 : 200);
+    }
+
     public function bulkToggle(Request $request, DialplanService $service): JsonResponse
     {
         if (!userCheckPermission('dialplan_edit')) {
@@ -526,7 +574,7 @@ class DialplanController extends Controller
         }
 
         if ($category === 'outbound') {
-            $query->where('app_uuid', self::OUTBOUND_ROUTES_APP_UUID);
+            $query->where('app_uuid', OutboundRouteService::APP_UUID);
 
             return;
         }

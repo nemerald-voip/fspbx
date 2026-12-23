@@ -34,8 +34,9 @@
                         <img :src="'data:image/png;base64,' + hasQR" :alt="$t('QR code')" />
                     </div>
 
-                    <div v-if="!(hasPassword && hasQR)">
-                        <button @click.prevent="submitForm" type="submit"
+                    <div v-if="!hasPassword">
+                        <p v-if="failed" role="alert" class="text-sm text-red-700">{{ $t('Unable to retrieve credentials. Contact your administrator.') }}</p>
+                        <button :disabled="isLoading" @click.prevent="submitForm" type="submit"
                             class="flex w-full justify-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold leading-6 text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
                             <svg v-if="isLoading" class="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
                                 xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -71,11 +72,13 @@ const props = defineProps({
 
 const logoUrl = ref('/storage/logo.png');
 const isLoading = ref(false);
+const failed = ref(false);
 const hasQR = ref(null);
 const hasPassword = ref(null);
 
 // Function to handle form submission
 const submitForm = () => {
+    failed.value = false;
     isLoading.value = true;
     axios.post(`${props.routes.retrieve_password}`)
         .then((response) => {
@@ -85,8 +88,8 @@ const submitForm = () => {
                 hasPassword.value = response.data.password;
             isLoading.value = false;
         })
-        .catch((error) => {
-            console.error(error)
+        .catch(() => {
+            failed.value = true;
             isLoading.value = false;
         });
 }

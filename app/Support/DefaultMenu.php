@@ -98,7 +98,7 @@ class DefaultMenu
                     ['title' => __('Message Settings', [], $locale), 'link' => '/message-settings', 'groups' => ['superadmin']],
                     ['title' => __('Modules', [], $locale), 'link' => '/modules', 'groups' => ['superadmin']],
                     ['title' => __('Pro Features', [], $locale), 'link' => '/pro-features', 'groups' => ['superadmin']],
-                    ['title' => __('Ringotel App Settings', [], $locale), 'link' => '/apps', 'groups' => ['superadmin', 'admin']],
+                    ['title' => __('Mobile App Settings', [], $locale), 'link' => '/apps', 'groups' => ['superadmin', 'admin']],
                     ['title' => __('SIP Profiles', [], $locale), 'link' => '/sip-profiles', 'groups' => ['superadmin']],
                     ['title' => __('System Settings', [], $locale), 'link' => '/system-settings', 'groups' => ['superadmin']],
                     ['title' => __('Variables', [], $locale), 'link' => '/vars', 'groups' => ['superadmin']],
