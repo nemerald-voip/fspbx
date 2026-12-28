@@ -360,7 +360,7 @@ const handlePlayVoicemail = (message) => {
     selectedUuid.value = message.voicemail_message_uuid;
     showVoicemailPlayerModal.value = true;
 
-    if (message.message_status !== 'saved') {
+    if (props.permissions.voicemail_message_update && message.message_status !== 'saved') {
         executeStatusUpdate([message.voicemail_message_uuid], 'saved');
     }
 }

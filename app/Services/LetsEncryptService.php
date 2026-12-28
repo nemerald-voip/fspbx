@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\DefaultSettings;
 use App\Services\ScheduledAnnouncements\AuthoritativeDnsActiveNodeGuard;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -24,6 +26,8 @@ use Throwable;
 class LetsEncryptService
 {
     public const SETTING_CATEGORY = 'tls';
+    private const LEGACY_SYNC_ERROR = 'Certificate installed locally but failed to replicate to peer node(s)';
+    private const RENEWAL_ERROR = 'FreeSWITCH TLS certificate renewal failed: ';
 
     /** FreeSWITCH TLS directory (owned by www-data on FS PBX installs). */
     protected string $tlsDir = '/etc/freeswitch/tls';
@@ -52,6 +56,7 @@ class LetsEncryptService
             'is_self_signed' => false,
             'is_staging' => false,
             'serial' => null,
+            'fingerprint' => null,
             'valid_from' => null,
             'valid_to' => null,
             'days_remaining' => null,
@@ -76,6 +81,7 @@ class LetsEncryptService
                     'is_self_signed' => ($parsed['issuer'] ?? []) == ($parsed['subject'] ?? []),
                     'is_staging' => $isStaging,
                     'serial' => $parsed['serialNumberHex'] ?? ($parsed['serialNumber'] ?? null),
+                    'fingerprint' => openssl_x509_fingerprint($pem, 'sha256'),
                     'valid_from' => isset($parsed['validFrom_time_t'])
                         ? date('c', (int) $parsed['validFrom_time_t']) : null,
                     'valid_to' => $validTo ? date('c', $validTo) : null,
@@ -138,6 +144,22 @@ class LetsEncryptService
      */
     public function issue(string $domain, ?string $email = null, ?bool $staging = null): array
     {
+        // Manual issuance remains synchronous, including peer delivery.
+        $result = $this->issueLocally($domain, $email, $staging);
+        $result['peers'] = $this->pushToPeers($result['polycom_root'], $result['peer_hosts']);
+        $this->assertPeersInSync($result['peers']);
+        $this->saveSetting('last_error', '');
+        unset($result['polycom_root'], $result['peer_hosts'], $result['fingerprint']);
+
+        return $result;
+    }
+
+    /**
+     * Complete ACME, local installation and reload before starting delivery.
+     * The optional root is for immediate use only. Never queue this result.
+     */
+    public function issueLocally(string $domain, ?string $email = null, ?bool $staging = null): array
+    {
         $config = $this->config();
 
         // The domain field may list several hostnames (SANs) for failover /
@@ -168,7 +190,7 @@ class LetsEncryptService
         $this->ensureDir($webrootBase.'/.well-known/acme-challenge', 0755);
         $this->ensureDir($this->storageDir(), 0700);
 
-        $ac = new ACMECert($staging ? false : true);
+        $ac = $this->issuanceClient($staging);
         $ac->setLogger(false);
         $ac->loadAccountKey($this->accountKey());
 
@@ -215,18 +237,11 @@ class LetsEncryptService
             ? date('c', (int) $parsed['validTo_time_t']) : null;
 
         $this->saveSetting('last_issued', now()->toIso8601String());
-        $this->saveSetting('last_error', '');
         $this->saveSetting('domain', implode(' ', $domains));
         if ($email) {
             $this->saveSetting('account_email', $email);
         }
         Cache::forget('scheduled_jobs_settings');
-
-        // Replicate the new bundle to peer nodes (failover / multi-node). A
-        // failed push fails the whole operation so it retries and nodes do not
-        // diverge (one node holding a newer cert than the other).
-        $pushResults = $this->pushToPeers($root, $challengePeers);
-        $this->assertPeersInSync($pushResults);
 
         return [
             'domains' => $parsed ? $this->extractSans($parsed) : $domains,
@@ -234,8 +249,15 @@ class LetsEncryptService
             'staging' => $staging,
             'reload' => $reload,
             'primary' => $primary,
-            'peers' => $pushResults,
+            'peer_hosts' => $challengePeers,
+            'fingerprint' => openssl_x509_fingerprint($fullchain, 'sha256'),
+            'polycom_root' => $root,
         ];
+    }
+
+    protected function issuanceClient(bool $staging): ACMECert
+    {
+        return new ACMECert(! $staging);
     }
 
     /**
@@ -372,9 +394,7 @@ class LetsEncryptService
 
     /**
      * Validate and install a complete all.pem bundle pushed from a peer node.
-     * Returns true if the bundle was new and written, false if it was identical
-     * to the installed cert (so the caller can skip the FreeSWITCH reload and
-     * avoid churn from idempotent daily re-pushes).
+     * Returns whether a reload is required, including a previously failed one.
      */
     public function installBundle(string $allPem): bool
     {
@@ -388,8 +408,21 @@ class LetsEncryptService
         }
 
         $current = @file_get_contents($this->tlsDir.'/all.pem');
+        $pending = $this->tlsDir.'/.reload-pending';
         if ($current !== false && trim($current) === trim($allPem)) {
-            return false; // already current
+            if (! is_file($pending)) {
+                return false;
+            }
+            if ($this->verifyInstalledFiles()['links_ok']) {
+                return true;
+            }
+        }
+
+        // On redelivery, complete a failed install/reload even if all.pem
+        // already contains the exact bytes from the first request.
+        $this->ensureDir($this->tlsDir, 0750);
+        if (! @touch($pending)) {
+            throw new RuntimeException('Unable to mark the FreeSWITCH certificate for reload.');
         }
 
         $this->writeBundle($allPem);
@@ -434,7 +467,13 @@ class LetsEncryptService
         $result = trim((string) $this->esl->executeCommand('reloadcert'));
         $this->esl->disconnect();
 
-        return $result !== '' ? $result : '+OK cert reload event sent';
+        if (! preg_match('/^\+?OK\b/i', $result)) {
+            throw new RuntimeException('FreeSWITCH did not acknowledge the certificate reload.');
+        }
+
+        @unlink($this->tlsDir.'/.reload-pending');
+
+        return $result;
     }
 
     /**
@@ -741,6 +780,17 @@ class LetsEncryptService
         );
     }
 
+    public function polycomCaCert(string $fingerprint): ?string
+    {
+        $pem = DefaultSettings::query()
+            ->where('default_setting_category', 'provision')
+            ->where('default_setting_subcategory', 'polycom_custom_ca_cert2')
+            ->where('default_setting_enabled', true)
+            ->value('default_setting_value');
+
+        return $pem && hash('sha256', $pem) === $fingerprint ? $pem : null;
+    }
+
     /**
      * Flatten every component of the issuer DN into one lowercase string. The
      * "(STAGING)" marker lives in the issuer CN while O stays "Let's Encrypt",
@@ -930,13 +980,12 @@ class LetsEncryptService
 
     /**
      * Replicate the current all.pem (plus the Polycom root) to every peer node's
-     * receive endpoint, authorized by the shared secret. Returns a per-host
-     * result; the caller passes it to assertPeersInSync() to fail (and retry)
-     * the operation if any peer did not accept it, so nodes never diverge.
+     * receive endpoint, authorized by the shared secret. A replaced certificate
+     * returns no acknowledgements. Check the very bytes we are about to send.
      *
-     * @return array<int, array{host: string, ok: bool, status: int, error: ?string}>
+     * @return array<int, array{host: string, ok: bool, status: int, error: ?string, retryable: bool}>
      */
-    public function pushToPeers(?string $polycomRoot = null, ?array $hosts = null): array
+    public function pushToPeers(?string $polycomRoot = null, ?array $hosts = null, ?string $expectedFingerprint = null): array
     {
         $hosts ??= $this->peerHosts();
         $secret = (string) ($this->config()['push_secret'] ?? '');
@@ -946,24 +995,17 @@ class LetsEncryptService
             return $results;
         }
 
-        // Peers exist but no secret: report a failure per host (rather than
-        // silently skipping) so assertPeersInSync() fails the operation and the
-        // nodes cannot diverge. The admin must configure the push secret.
-        if ($secret === '') {
-            foreach ($hosts as $host) {
-                $results[] = ['host' => $host, 'ok' => false, 'status' => 0, 'error' => 'no peer push secret configured'];
-            }
-
-            return $results;
-        }
-
         $allPem = @file_get_contents($this->tlsDir.'/all.pem');
-        if ($allPem === false) {
-            foreach ($hosts as $host) {
-                $results[] = ['host' => $host, 'ok' => false, 'status' => 0, 'error' => 'local all.pem not readable'];
-            }
+        $fingerprint = $allPem ? @openssl_x509_fingerprint($allPem, 'sha256') : false;
+        if ($secret === '' || ! $fingerprint) {
+            $error = $secret === '' ? 'no peer push secret configured' : 'local all.pem not readable or invalid';
 
-            return $results;
+            return array_map(fn ($host) => [
+                'host' => $host, 'ok' => false, 'status' => 0, 'error' => $error, 'retryable' => false,
+            ], $hosts);
+        }
+        if ($expectedFingerprint !== null && $expectedFingerprint !== $fingerprint) {
+            return [];
         }
 
         $payload = ['certificate' => $allPem];
@@ -973,30 +1015,63 @@ class LetsEncryptService
 
         foreach ($hosts as $host) {
             $url = $host.'/api/letsencrypt/receive-certificate';
-            $result = ['host' => $host, 'ok' => false, 'status' => 0, 'error' => null];
+            $result = ['host' => $host, 'ok' => false, 'status' => 0, 'error' => null, 'retryable' => false];
 
             try {
                 $response = Http::withHeaders(['X-FsPbx-Cert-Secret' => $secret])
+                    ->acceptJson()->withoutRedirecting()
                     ->withOptions(['verify' => false]) // peer may still be serving its old/self-signed cert
                     ->timeout(15)
                     ->post($url, $payload);
 
                 $result['status'] = $response->status();
-                $result['ok'] = $response->successful();
+                $result['ok'] = $this->acknowledgedCertificate($response, $fingerprint);
 
-                if (! $response->successful()) {
-                    $result['error'] = 'HTTP '.$response->status();
-                    logger('LetsEncryptService: peer push to '.$host.' failed ('.$result['error'].').');
+                if (! $result['ok']) {
+                    $result['retryable'] = in_array($response->status(), [408, 429, 502, 503, 504], true);
+                    $result['error'] = $response->successful()
+                        ? 'invalid certificate acknowledgement' : 'HTTP '.$response->status();
                 }
-            } catch (Throwable $e) {
-                $result['error'] = $e->getMessage();
-                logger('LetsEncryptService: peer push to '.$host.' errored: '.$e->getMessage());
+            } catch (ConnectionException $e) {
+                $result['retryable'] = true;
+                $cause = $e->getPrevious();
+                $errno = $cause instanceof \GuzzleHttp\Exception\ConnectException
+                    ? ($cause->getHandlerContext()['errno'] ?? null) : null;
+                $result['error'] = match ($errno) {
+                    6 => 'cURL error 6 (DNS lookup failed)',
+                    7 => 'cURL error 7 (connection failed)',
+                    28 => 'cURL error 28 (timeout)',
+                    default => 'HTTPS connection failed or timed out',
+                };
+            } catch (Throwable) {
+                // Never copy request bodies, response bodies or headers into errors.
+                $result['error'] = 'certificate request failed';
             }
 
             $results[] = $result;
         }
 
         return $results;
+    }
+
+    private function acknowledgedCertificate(Response $response, string $fingerprint): bool
+    {
+        if (! $response->ok()) {
+            return false;
+        }
+
+        $reload = $response->json('reload');
+        if (! is_string($reload) || ($reload !== 'unchanged' && ! preg_match('/^\+?OK\b/i', $reload))) {
+            return false;
+        }
+
+        // During a rolling upgrade, recognize the old receiver's exact response.
+        if (! array_key_exists('fingerprint', $response->json())) {
+            return $response->json('messages.success.0') === ($reload === 'unchanged'
+                ? 'Certificate already current.' : 'Certificate installed.');
+        }
+
+        return $response->json('fingerprint') === $fingerprint;
     }
 
     /**
@@ -1048,8 +1123,9 @@ class LetsEncryptService
                     logger("LetsEncryptService: peer challenge {$action} on {$host} failed ({$result['error']}).");
                 }
             } catch (Throwable $exception) {
-                $result['error'] = $exception->getMessage();
-                logger("LetsEncryptService: peer challenge {$action} on {$host} errored: {$exception->getMessage()}");
+                $result['error'] = $exception instanceof ConnectionException
+                    ? 'HTTPS connection failed or timed out' : 'challenge request failed';
+                logger("LetsEncryptService: peer challenge {$action} on {$host} errored: ".$result['error']);
             }
 
             $results[] = $result;
@@ -1088,10 +1164,7 @@ class LetsEncryptService
     }
 
     /**
-     * Throw if any peer push failed, so the caller treats the operation as
-     * failed and retries — preventing one node from carrying a newer cert than
-     * its peers. The local cert is already installed at this point; the error
-     * makes the divergence visible and schedules a retry.
+     * Synchronous manual issue and revoke still report any failed peer.
      */
     public function assertPeersInSync(array $pushResults): void
     {
@@ -1103,10 +1176,7 @@ class LetsEncryptService
                 $failed
             ));
 
-            throw new RuntimeException(
-                'Certificate installed locally but failed to replicate to peer node(s): '.$hosts
-                .'. The operation is marked failed so it retries and nodes do not diverge.'
-            );
+            throw new RuntimeException('Certificate installed locally but failed to replicate to peer node(s): '.$hosts.'.');
         }
     }
 
@@ -1164,11 +1234,86 @@ class LetsEncryptService
         Cache::forget('scheduled_jobs_settings');
     }
 
-    /**
-     * Record a failure for display on the page and in scheduled-renewal logs.
-     */
-    public function recordError(Throwable $e): void
+    public function scheduledRenewalEnabled(): bool
     {
-        $this->saveSetting('last_error', $e->getMessage());
+        return DefaultSettings::query()
+            ->where('default_setting_category', 'scheduled_jobs')
+            ->where('default_setting_subcategory', 'renew_tls_certificates')
+            ->where('default_setting_enabled', 'true')
+            ->where('default_setting_value', 'true')
+            ->exists();
+    }
+
+    /**
+     * Replace only the error seen when delivery began. Keep the previous text
+     * out of queue payloads and guard the write itself against a concurrent edit.
+     */
+    public function updateDeliveryError(string $expectedHash, array $peers, string $message): ?string
+    {
+        $key = [
+            'default_setting_category' => self::SETTING_CATEGORY,
+            'default_setting_subcategory' => 'letsencrypt_last_error',
+        ];
+        $row = DefaultSettings::where($key)->first();
+        $previous = (string) $row?->default_setting_value;
+        if (hash('sha256', $previous) !== $expectedHash) {
+            return null;
+        }
+
+        // Retain an unrelated issuance/revocation error while also displaying
+        // a new sync problem. Only the sync portion belongs to this operation.
+        $otherError = str_starts_with($previous, self::LEGACY_SYNC_ERROR)
+            || str_starts_with($previous, TlsCertificateDelivery::ERROR_PREFIX)
+            ? '' : Str::before($previous, "\n\n".TlsCertificateDelivery::ERROR_PREFIX);
+
+        if ($message === '') {
+            // Match peer entries only. Old cURL errors also contain help URLs.
+            $syncError = substr($previous, strlen($otherError));
+            preg_match_all('~(https://[a-z0-9.-]+) \(~i', $syncError, $matches);
+            if (! $peers || $syncError === '' || array_diff($matches[1], $peers)) {
+                return null;
+            }
+        }
+        $message = implode("\n\n", array_filter([$otherError, $message], 'strlen'));
+        if ($previous === $message) {
+            return null;
+        }
+
+        if (! $row) {
+            $saved = DefaultSettings::firstOrCreate($key, [
+                'default_setting_name' => 'text',
+                'default_setting_enabled' => 'true',
+                'default_setting_value' => $message,
+            ])->wasRecentlyCreated;
+        } else {
+            $saved = DefaultSettings::whereKey($row->getKey())
+                ->where('default_setting_value', $row->default_setting_value)
+                ->update(['default_setting_value' => $message]) === 1;
+        }
+
+        return $saved ? hash('sha256', $message) : null;
+    }
+
+    /** Only a new local issuance resolves a failed scheduled renewal. */
+    public function clearRenewalError(string $previous): string
+    {
+        if (! str_starts_with($previous, self::RENEWAL_ERROR)) {
+            return $previous;
+        }
+
+        $remaining = Str::contains($previous, "\n\n".TlsCertificateDelivery::ERROR_PREFIX)
+            ? Str::after($previous, "\n\n") : '';
+        DefaultSettings::query()
+            ->where('default_setting_category', self::SETTING_CATEGORY)
+            ->where('default_setting_subcategory', 'letsencrypt_last_error')
+            ->where('default_setting_value', $previous)
+            ->update(['default_setting_value' => $remaining]);
+
+        return $remaining;
+    }
+
+    public function recordError(Throwable $e, bool $scheduledRenewal = false): void
+    {
+        $this->saveSetting('last_error', ($scheduledRenewal ? self::RENEWAL_ERROR : '').$e->getMessage());
     }
 }

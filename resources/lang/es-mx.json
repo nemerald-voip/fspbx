@@ -2276,6 +2276,7 @@
     "Expiration": "Vencimiento",
     "Expire Seconds": "Vencimiento en segundos",
     "Expired": "Vencida",
+    "Expires": "",
     "Expires in": "Expira en",
     "Expires:": "Vence:",
     "Expiring (:count day)|Expiring (:count days)": "{1} Vence en :count día|[0,*] Vence en :count días",

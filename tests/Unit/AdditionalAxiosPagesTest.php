@@ -3,8 +3,10 @@
 namespace Tests\Unit;
 
 use App\Http\Controllers\AppsController;
+use App\Http\Controllers\RegistrationsController;
 use App\Http\Controllers\SansayRegistrationsController;
 use App\Http\Controllers\UserLogsController;
+use App\Services\FreeswitchEslService;
 use App\Services\SansayApiService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
@@ -171,6 +173,24 @@ class AdditionalAxiosPagesTest extends TestCase
         (new UserLogsController())->getData($this->request('/api/user-logs/data', [
             'filter' => ['dateRange' => ['2026-09-22T00:00:00Z', '2026-09-21T00:00:00Z']],
         ]));
+    }
+
+    public function test_registration_search_and_select_all_match_only_the_current_account(): void
+    {
+        $esl = Mockery::mock(FreeswitchEslService::class);
+        $esl->shouldReceive('getAllSipRegistrations')->twice()->andReturn(collect([
+            ['call_id' => 'local', 'sip_auth_realm' => 'alpha.test', 'agent' => 'Desk Phone'],
+            ['call_id' => 'other', 'sip_auth_realm' => 'alpha.test', 'agent' => 'Softphone'],
+            ['call_id' => 'foreign', 'sip_auth_realm' => 'beta.test', 'agent' => 'Desk Phone'],
+        ]));
+        $controller = new RegistrationsController();
+        $request = $this->request('/api/registrations/data', [
+            'filter' => ['search' => 'DESK', 'showGlobal' => true],
+        ]);
+
+        $rows = $controller->getData($request, $esl)->items();
+        $this->assertSame(['local'], array_column($rows, 'call_id'));
+        $this->assertSame(['local'], $controller->selectAll($request, $esl)->getData(true)['items']);
     }
 
     public function test_sansay_local_search_and_select_all_use_the_same_server_and_account(): void

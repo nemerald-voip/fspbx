@@ -2978,6 +2978,14 @@ class DatabaseSeeder extends Seeder
                 'default_setting_description'   => "",
             ],
             [
+                'default_setting_category'      => 'sip_firewall',
+                'default_setting_subcategory'   => 'invite_enabled',
+                'default_setting_name'          => 'boolean',
+                'default_setting_value'         => 'true',
+                'default_setting_enabled'       => true,
+                'default_setting_description'   => 'Temporarily block repeated abandoned SIP INVITEs. Turning this off clears INVITE blocks and leaves authentication protection active.',
+            ],
+            [
                 'default_setting_category'      => 'scheduled_jobs',
                 'default_setting_subcategory'   => 's3_upload_calls',
                 'default_setting_name'          => 'boolean',

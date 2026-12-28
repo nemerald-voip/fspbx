@@ -11,7 +11,6 @@ class SansayActiveCallsController extends Controller
 
     public $sansayApiService;
     protected $viewName = 'SansayActiveCalls';
-    protected $searchable = ['orig_ip', 'dnis', 'ani', 'term_ip'];
 
     public function __construct(SansayApiService $sansayApiService)
     {
@@ -77,38 +76,16 @@ class SansayActiveCallsController extends Controller
             return $item;
         });
 
-
-        if (isset($filters['search']) && $filters['search'] !== '') {
-            $data = $this->filterSearch($data, (string) $filters['search']);
+        $search = (string) ($filters['search'] ?? '');
+        if ($search !== '') {
+            $data = $data->filter(fn ($item) => array_any(
+                ['orig_ip', 'dnis', 'ani', 'term_ip'],
+                fn ($field) => stripos((string) ($item[$field] ?? ''), $search) !== false
+            ));
         }
 
-        // logger($data);
-
-        return $data->values(); // Ensure re-indexing of the collection
+        return $data->values();
     }
-
-    /**
-     * @param $collection
-     * @param $value
-     * @return void
-     */
-    protected function filterSearch($collection, $value)
-    {
-        $searchable = $this->searchable;
-
-        // Case-insensitive partial string search in the specified fields
-        $collection = $collection->filter(function ($item) use ($value, $searchable) {
-            foreach ($searchable as $field) {
-                if (stripos((string) ($item[$field] ?? ''), $value) !== false) {
-                    return true;
-                }
-            }
-            return false;
-        });
-
-        return $collection;
-    }
-
 
     public function destroy(Request $request)
     {

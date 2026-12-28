@@ -2276,6 +2276,7 @@
     "Expiration": "Vencimiento",
     "Expire Seconds": "Caducidad en segundos",
     "Expired": "Vencida",
+    "Expires": "",
     "Expires in": "Caduca en",
     "Expires:": "Caduca:",
     "Expiring (:count day)|Expiring (:count days)": "{1} Caduca en :count día|[0,*] Caduca en :count días",

@@ -3,14 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\VoicemailMessages;
-use App\Models\Voicemails;
 use App\Services\FreeswitchEslService;
+use App\Services\VoicemailMessageAccessService;
 use App\Services\VoicemailMessageUrlService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Response;
-use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -19,18 +17,9 @@ use Spatie\QueryBuilder\QueryBuilder;
 
 class VoicemailMessagesController extends Controller
 {
-    public $model;
-    public $filters = [];
-    public $sortField;
-    public $sortOrder;
     protected $viewName = 'VoicemailMessages';
-    protected $searchable = ['caller_id_name', 'caller_id_number'];
 
-    public function __construct()
-    {
-        $this->model = new VoicemailMessages();
-    }
-
+    public function __construct(private VoicemailMessageAccessService $access) {}
 
     /**
      * Display a listing of the resource.
@@ -48,10 +37,10 @@ class VoicemailMessagesController extends Controller
         $domain_uuid = session('domain_uuid');
 
         // Fetch the mailbox with the extension relationship
-        $mailbox = Voicemails::where('voicemail_uuid', $voicemail_uuid)
-            ->where('domain_uuid', $domain_uuid)
+        $mailbox = $this->access->mailboxes()
+            ->whereKey($voicemail_uuid)
             ->with(['extension' => function ($query) use ($domain_uuid) {
-                $query->select('extension_uuid', 'extension', 'effective_caller_id_name')
+                $query->without('advSettings')->select('extension_uuid', 'extension', 'effective_caller_id_name')
                     ->where('domain_uuid', $domain_uuid);
             }])
             ->firstOrFail();
@@ -114,15 +103,10 @@ class VoicemailMessagesController extends Controller
         );
     }
 
-
-    /**
-     *  Get data
-     */
-    public function getData()
+    private function filteredMessages(): QueryBuilder
     {
+        $messages = $this->access->messages();
         $params = request()->all();
-        $params['paginate'] = 50;
-        $params['domain_uuid'] = session('domain_uuid');
 
         if (!empty(data_get($params, 'filter.dateRange'))) {
             $params['filter']['startPeriod'] = Carbon::parse(data_get($params, 'filter.dateRange.0'))->getTimestamp();
@@ -130,18 +114,7 @@ class VoicemailMessagesController extends Controller
             unset($params['filter']['dateRange']);
         }
 
-        $data = QueryBuilder::for(VoicemailMessages::class, request()->merge($params))
-            ->select([
-                'voicemail_message_uuid',
-                'voicemail_uuid',
-                'created_epoch',
-                'caller_id_name',
-                'caller_id_number',
-                'message_length',
-                'message_status',
-                'message_priority',
-                'message_transcription',
-            ])
+        return QueryBuilder::for($messages, request()->merge($params))
             ->allowedFilters([
                 AllowedFilter::exact('voicemail_uuid'),
 
@@ -159,71 +132,51 @@ class VoicemailMessagesController extends Controller
                     }
 
                     $query->where(function ($q) use ($value) {
-                        $q->where('caller_id_name', 'ILIKE', "%{$value}%")
-                            ->orWhere('caller_id_number', 'ILIKE', "%{$value}%")
-                            ->orWhere('message_transcription', 'ILIKE', "%{$value}%");
+                        $q->whereLike('caller_id_name', "%{$value}%")
+                            ->whereLike('caller_id_number', "%{$value}%", boolean: 'or')
+                            ->whereLike('message_transcription', "%{$value}%", boolean: 'or');
                     });
                 }),
+            ]);
+    }
+
+    public function getData()
+    {
+        $data = $this->filteredMessages()
+            ->select([
+                'voicemail_message_uuid',
+                'voicemail_uuid',
+                'created_epoch',
+                'caller_id_name',
+                'caller_id_number',
+                'message_length',
+                'message_status',
+                'message_priority',
+                'message_transcription',
             ])
             ->allowedSorts(['created_epoch'])
             ->defaultSort('-created_epoch')
-            ->paginate($params['paginate']);
+            ->paginate(50);
 
         return response()->json($data);
     }
 
-
-
-    /**
-     * Get voicemail message.
-     *
-     * @return \Illuminate\Http\Response
-     */
-    public function getVoicemailMessage(VoicemailMessages $message)
+    public function selectAll()
     {
-        $path = Session::get('domain_name') . '/' . $message->voicemail->voicemail_id . '/msg_' . $message->voicemail_message_uuid . '.wav';
-
-        if (!Storage::disk('voicemail')->exists($path)) {
-            $path = Session::get('domain_name') . '/' . $message->voicemail->voicemail_id . '/msg_' . $message->voicemail_message_uuid . '.mp3';
-            if (!Storage::disk('voicemail')->exists($path)) {
-                abort(404);
-            }
-        }
-
-        $file = Storage::disk('voicemail')->path($path);
-        $type = Storage::disk('voicemail')->mimeType($path);
-
-        $response = Response::make(file_get_contents($file), 200);
-        $response->header("Content-Type", $type);
-        return $response;
+        return response()->json([
+            'messages' => ['success' => [__('All items selected')]],
+            'items' => $this->filteredMessages()->pluck('voicemail_message_uuid'),
+        ]);
     }
 
-    /**
-     * Download voicemail message.
-     *
-     * @return \Illuminate\Http\Response
-     */
-    public function downloadVoicemailMessage(VoicemailMessages $message)
+    public function getVoicemailMessage(string $message, VoicemailMessageUrlService $urls)
     {
+        return $urls->audioResponse($this->access->message($message), false);
+    }
 
-        $path = Session::get('domain_name') . '/' . $message->voicemail->voicemail_id . '/msg_' . $message->voicemail_message_uuid . '.wav';
-
-        if (!Storage::disk('voicemail')->exists($path)) {
-            $path = Session::get('domain_name') . '/' . $message->voicemail->voicemail_id . '/msg_' . $message->voicemail_message_uuid . '.mp3';
-            if (!Storage::disk('voicemail')->exists($path)) {
-                abort(404);
-            }
-        }
-
-        $file = Storage::disk('voicemail')->path($path);
-        $type = Storage::disk('voicemail')->mimeType($path);
-        $headers = array(
-            'Content-Type: ' . $type,
-        );
-
-        $response = Response::download($file, basename($file), $headers);
-
-        return $response;
+    public function downloadVoicemailMessage(string $message, VoicemailMessageUrlService $urls)
+    {
+        return $urls->audioResponse($this->access->message($message), true);
     }
 
     public function downloadSignedVoicemailMessage(
@@ -239,139 +192,23 @@ class VoicemailMessagesController extends Controller
         return $voicemailMessageUrlService->audioResponse($message, true);
     }
 
-
-    public function getVoicemailMessageUrl()
+    public function getVoicemailMessageUrl(VoicemailMessageUrlService $urls)
     {
-        try {
-            // Step 1: Get the voicemail_message_uuid from the request
-            $message = VoicemailMessages::with(['voicemail' => function ($query) {
-                $query->select('voicemail_uuid', 'voicemail_id');
-            }])
-                ->find(request('voicemail_message_uuid'));
+        $message = $this->access->message(request('voicemail_message_uuid'));
+        $file = $urls->resolveMessageFile($message);
+        abort_unless($file, 404, __('Voicemail recording not found.'));
 
-            // Check if the greeting exists
-            if (!$message) {
-                throw new \Exception(__('File not found'));
-            }
-
-
-            // Step 2: Check for the existence of .wav and .mp3 files
-            $domainName = session('domain_name');
-            $voicemailId = $message->voicemail->voicemail_id;
-            $messageUuid = $message->voicemail_message_uuid;
-
-            $wavPath = $domainName . '/' . $voicemailId . '/msg_' . $messageUuid . '.wav';
-            $mp3Path = $domainName . '/' . $voicemailId . '/msg_' . $messageUuid . '.mp3';
-
-            if (Storage::disk('voicemail')->exists($wavPath)) {
-                $fileName = 'msg_' . $messageUuid . '.wav';
-            } elseif (Storage::disk('voicemail')->exists($mp3Path)) {
-                $fileName = 'msg_' . $messageUuid . '.mp3';
-            } else {
-                throw new \Exception(__('No file found'));
-            }
-
-            // Generate the file URL using the defined route
-            $fileUrl = route('voicemail.file.serve', [
-                'domain' => session('domain_name'),
-                'voicemail_id' => $message->voicemail->voicemail_id,
-                'file' => $fileName,
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'file_url' => $fileUrl,
-            ]);
-        } catch (\Exception $e) {
-            // Log the error message
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            // Handle any other exception that may occur
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [$e->getMessage()]]
-            ], 500);  // 500 Internal Server Error for any other errors
-        }
+        return response()->json([
+            'success' => true,
+            'file_url' => route('voicemails.messages.file', ['uuid' => $message->getKey()]),
+            'file_name' => $file['filename'],
+        ]);
     }
-
-    public function updateStatus(Request $request)
-    {
-        try {
-            DB::beginTransaction();
-
-            $domainName = session('domain_name');
-            $domainUuid = session('domain_uuid');
-            $status = $request->get('status'); // 'saved' or null
-            $itemUuids = $request->get('items', []);
-
-            // 1. Fetch messages to identify affected mailboxes and verify domain ownership
-            $messages = VoicemailMessages::whereIn('voicemail_message_uuid', $itemUuids)
-                ->where('domain_uuid', $domainUuid)
-                ->with([
-                    'voicemail' => function ($query) {
-                        $query->select('voicemail_uuid', 'voicemail_id');
-                    }
-                ])
-                ->get([
-                    'voicemail_message_uuid',
-                    'voicemail_uuid',
-                ]);
-
-            $mailboxesToUpdate = [];
-
-            foreach ($messages as $message) {
-                if ($message->voicemail) {
-                    $voicemailId = $message->voicemail->voicemail_id;
-                    $mailboxesToUpdate[$voicemailId] = $voicemailId;
-                }
-            }
-
-            // 2. Perform the update
-            VoicemailMessages::whereIn('voicemail_message_uuid', $messages->pluck('voicemail_message_uuid'))
-                ->update(['message_status' => $status]);
-
-            DB::commit();
-
-            // 3. Trigger WMI Update via ESL
-            $freeSwitchService = new FreeswitchEslService();
-
-            foreach ($mailboxesToUpdate as $voicemailId) {
-                $command = sprintf(
-                    "bgapi luarun app.lua voicemail mwi '%s'@'%s'",
-                    $voicemailId,
-                    $domainName
-                );
-
-                $freeSwitchService->executeCommand($command);
-            }
-
-            return response()->json([
-                'success' => true,
-                'messages' => ['server' => [__('Status updated successfully.')]],
-            ], 200);
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            logger('VoicemailMessagesController@updateStatus error: ' . $e->getMessage());
-
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Server returned an error while updating status.')]]
-            ], 500);
-        }
-    }
-
 
     public function getRecording(Request $request)
     {
-        $uuid = $request->query('item_uuid');
-
-        $message = VoicemailMessages::where('voicemail_message_uuid', $uuid)
-            ->where('domain_uuid', session('domain_uuid'))
-            ->with('voicemail')
-            ->firstOrFail();
-
-        $fileUrl = route('voicemails.messages.file', ['uuid' => $uuid]);
+        $message = $this->access->message($request->query('item_uuid'));
+        $fileUrl = route('voicemails.messages.file', ['uuid' => $message->getKey()]);
 
         return response()->json([
             'item' => [
@@ -388,149 +225,79 @@ class VoicemailMessagesController extends Controller
         ]);
     }
 
-    public function getFile(string $uuid, VoicemailMessageUrlService $voicemailMessageUrlService)
+    public function getFile(string $uuid, VoicemailMessageUrlService $urls)
     {
-        $message = VoicemailMessages::whereKey($uuid)
-            ->where('domain_uuid', session('domain_uuid'))
-            ->firstOrFail();
-
-        return $voicemailMessageUrlService->audioResponse($message, request()->has('download'));
+        return $urls->audioResponse($this->access->message($uuid), request()->has('download'));
     }
 
+    public function updateStatus(Request $request)
+    {
+        abort_unless(userCheckPermission('voicemail_message_update'), 403);
+        $status = $request->validate(['status' => ['present', 'nullable', 'in:saved']])['status'];
+
+        $this->changeMessages(function ($messages) use ($status) {
+            $messages->toQuery()->where('domain_uuid', session('domain_uuid'))->update(['message_status' => $status]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'messages' => ['server' => [__('Status updated successfully.')]],
+        ]);
+    }
 
     public function bulkDelete()
     {
-        try {
-            DB::beginTransaction();
+        abort_unless(userCheckPermission('voicemail_message_delete'), 403);
 
-            $domainName = session('domain_name');
+        $this->changeMessages(function ($messages) {
             $disk = Storage::disk('voicemail');
-
-            $messages = VoicemailMessages::whereIn('voicemail_message_uuid', request('items', []))
-                ->where('domain_uuid', session('domain_uuid'))
-                ->with([
-                    'voicemail' => function ($query) {
-                        $query->select('voicemail_uuid', 'voicemail_id');
-                    }
-                ])
-                ->get([
-                    'voicemail_message_uuid',
-                    'voicemail_uuid',
-                ]);
-
-            $mailboxesToUpdate = [];
-
             foreach ($messages as $message) {
-                if (!$message->voicemail) {
-                    continue;
-                }
-
-                $voicemailId = $message->voicemail->voicemail_id;
-                $mailboxesToUpdate[$voicemailId] = $voicemailId;
-
+                $base = session('domain_name').'/'.$message->voicemail->voicemail_id.'/msg_'.$message->getKey();
                 foreach (['wav', 'mp3'] as $ext) {
-                    $path = $domainName . '/' . $voicemailId . '/msg_' . $message->voicemail_message_uuid . '.' . $ext;
-
-                    if ($disk->exists($path)) {
-                        $disk->delete($path);
+                    if ($disk->exists($base.'.'.$ext)) {
+                        $disk->delete($base.'.'.$ext);
                     }
                 }
-
                 $message->delete();
             }
+        });
 
-            DB::commit();
-
-            $freeSwitchService = new FreeswitchEslService();
-
-            foreach ($mailboxesToUpdate as $voicemailId) {
-                $command = sprintf(
-                    "bgapi luarun app.lua voicemail mwi '%s'@'%s'",
-                    $voicemailId,
-                    $domainName
-                );
-
-                $freeSwitchService->executeCommand($command);
-            }
-
-            return response()->json([
-                'messages' => ['server' => [__('All selected items have been deleted successfully.')]],
-            ], 200);
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            logger('VoicemailMessagesController@bulkDelete error: ' . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Server returned an error while deleting the selected items.')]]
-            ], 500);
-        }
+        return response()->json([
+            'messages' => ['server' => [__('All selected items have been deleted successfully.')]],
+        ]);
     }
 
-
-    public function selectAll()
+    private function changeMessages(callable $change): void
     {
-        try {
-            $params = request()->all();
-            $params['domain_uuid'] = session('domain_uuid');
+        $query = $this->access->messages();
+        $domainName = session('domain_name');
+        abort_unless(filled($domainName), 403);
+        $ids = request()->validate([
+            'items' => ['required', 'array', 'list', 'min:1'],
+            'items.*' => ['bail', 'required', 'uuid', 'distinct'],
+        ])['items'];
 
-            if (!empty(data_get($params, 'filter.dateRange'))) {
-                $params['filter']['startPeriod'] = Carbon::parse(data_get($params, 'filter.dateRange.0'))->getTimestamp();
-                $params['filter']['endPeriod']   = Carbon::parse(data_get($params, 'filter.dateRange.1'))->getTimestamp();
+        $mailboxes = DB::transaction(function () use ($query, $ids, $change) {
+            $messages = $query->whereKey($ids)
+                ->with(['voicemail' => fn ($q) => $q->where('domain_uuid', session('domain_uuid'))
+                    ->select('voicemail_uuid', 'voicemail_id')])
+                ->orderBy('voicemail_message_uuid')
+                ->lockForUpdate()
+                ->get(['voicemail_message_uuid', 'voicemail_uuid']);
 
-                unset($params['filter']['dateRange']);
-            }
+            // Resolve the full selection before touching any audio files or message state.
+            abort_unless($messages->count() === count($ids) && $messages->every(fn ($m) => $m->voicemail), 404);
+            $mailboxes = $messages->pluck('voicemail.voicemail_id')->unique();
+            $change($messages);
 
-            $data = QueryBuilder::for(VoicemailMessages::class, request()->merge($params))
-                ->select([
-                    'voicemail_message_uuid',
-                    'domain_uuid',
-                    'voicemail_uuid',
-                    'created_epoch',
-                    'caller_id_name',
-                    'caller_id_number',
-                    'message_transcription',
-                ])
-                ->allowedFilters([
-                    AllowedFilter::exact('voicemail_uuid'),
+            return $mailboxes;
+        });
 
-                    AllowedFilter::callback('startPeriod', function ($query, $value) {
-                        $query->where('created_epoch', '>=', (int) $value);
-                    }),
-
-                    AllowedFilter::callback('endPeriod', function ($query, $value) {
-                        $query->where('created_epoch', '<=', (int) $value);
-                    }),
-
-                    AllowedFilter::callback('search', function ($query, $value) {
-                        if ($value === null || $value === '') {
-                            return;
-                        }
-
-                        $query->where(function ($q) use ($value) {
-                            $q->where('caller_id_name', 'ILIKE', "%{$value}%")
-                                ->orWhere('caller_id_number', 'ILIKE', "%{$value}%")
-                                ->orWhere('message_transcription', 'ILIKE', "%{$value}%");
-                        });
-                    }),
-                ])
-                ->pluck('voicemail_message_uuid');
-
-            return response()->json([
-                'messages' => ['success' => [__('All items selected')]],
-                'items' => $data,
-            ], 200);
-        } catch (\Exception $e) {
-            logger($e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
-
-            return response()->json([
-                'success' => false,
-                'errors' => ['server' => [__('Failed to select all items')]]
-            ], 500);
+        $switch = app(FreeswitchEslService::class);
+        foreach ($mailboxes as $voicemailId) {
+            $switch->executeCommand(sprintf("bgapi luarun app.lua voicemail mwi '%s'@'%s'", $voicemailId, $domainName));
         }
     }
-
 
     public function getUserPermissions()
     {

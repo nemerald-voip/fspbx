@@ -2276,6 +2276,7 @@
     "Expiration": "Ablauf",
     "Expire Seconds": "Ablaufzeit in Sekunden",
     "Expired": "Abgelaufen",
+    "Expires": "",
     "Expires in": "Läuft ab in",
     "Expires:": "Läuft ab:",
     "Expiring (:count day)|Expiring (:count days)": "Läuft ab (:count Tag)|Läuft ab (:count Tage)",

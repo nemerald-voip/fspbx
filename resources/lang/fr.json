@@ -2276,6 +2276,7 @@
     "Expiration": "Expiration",
     "Expire Seconds": "Expiration en secondes",
     "Expired": "Expiré",
+    "Expires": "",
     "Expires in": "Expire dans",
     "Expires:": "Expiration :",
     "Expiring (:count day)|Expiring (:count days)": "{1} Expire dans :count jour|[0,*] Expire dans :count jours",

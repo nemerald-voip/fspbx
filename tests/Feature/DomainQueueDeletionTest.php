@@ -6,6 +6,7 @@ use App\Jobs\RemoveDeletedDomainQueues;
 use App\Jobs\RemoveDeletedDomainHoldMusic;
 use App\Models\Domain;
 use App\Models\User;
+use App\Services\Auth\PermissionService;
 use App\Services\FreeswitchEslService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -100,6 +101,10 @@ class DomainQueueDeletionTest extends TestCase
         if ($route === 'api') {
             $this->deleteJson('/api/v1/domains/'.self::FIRST)->assertOk();
         } else {
+            $this->withSession(['permissions' => [(object) ['permission_name' => 'domain_delete']]]);
+            $access = $this->createStub(PermissionService::class);
+            $access->method('allowedDomainUuids')->willReturn(collect([self::FIRST]));
+            $this->app->instance(PermissionService::class, $access);
             $this->postJson(route('domains.bulk.delete'), ['items' => [self::FIRST]])->assertOk();
         }
         foreach (['v_domains', 'v_call_center_tiers', 'v_call_center_queues', 'v_call_center_agents'] as $table) {

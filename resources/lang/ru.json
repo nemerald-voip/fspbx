@@ -2276,6 +2276,7 @@
     "Expiration": "Истечение срока",
     "Expire Seconds": "Срок действия в секундах",
     "Expired": "Срок истёк",
+    "Expires": "",
     "Expires in": "Истекает через",
     "Expires:": "Истекает:",
     "Expiring (:count day)|Expiring (:count days)": "Истекает через :count день|Истекает через :count дня|Истекает через :count дней",

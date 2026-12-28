@@ -46,6 +46,32 @@ class LetsEncryptServiceTest extends TestCase
         $this->assertSame('push:cleanup', $service->events[2]);
     }
 
+    public function test_certificate_delivery_requires_a_matching_acknowledgement_and_classifies_failures(): void
+    {
+        $service = $this->testableService();
+        $fingerprint = $service->installTestCertificate();
+        Http::preventStrayRequests();
+        Http::fakeSequence()
+            ->push('<html>Login</html>')
+            ->push(['fingerprint' => 'different', 'reload' => 'unchanged'])
+            ->push(['fingerprint' => $fingerprint, 'reload' => '-ERR reload failed'])
+            ->push(['fingerprint' => $fingerprint, 'reload' => ''])
+            ->pushStatus(401)->pushStatus(403)->pushStatus(422)
+            ->pushFailedConnection('timeout')->pushStatus(502)->pushStatus(503)->pushStatus(504)
+            ->push(['fingerprint' => $fingerprint, 'reload' => 'unchanged'])
+            ->push(['fingerprint' => $fingerprint, 'reload' => '+OK cert reload event sent'])
+            ->push(['messages' => ['success' => ['Certificate installed.']], 'reload' => '+OK cert reload event sent']);
+
+        $hosts = array_map(fn ($n) => "https://fs{$n}.example.com", range(1, 14));
+        $results = $service->pushToPeers(null, $hosts, $fingerprint);
+        $this->assertSame($hosts, array_column($results, 'host'));
+        $this->assertSame([7, 8, 9, 10], array_keys(array_filter(array_column($results, 'retryable'))));
+        $this->assertSame([11, 12, 13], array_keys(array_filter(array_column($results, 'ok'))));
+        $this->assertSame('HTTP 401', $results[4]['error']);
+        $this->assertSame('invalid certificate acknowledgement', $results[0]['error']);
+        Http::assertSentCount(14);
+    }
+
     public function test_failed_peer_publication_aborts_and_cleans_up_before_validation(): void
     {
         $service = $this->testableService();
@@ -163,6 +189,15 @@ class TestableLetsEncryptService extends LetsEncryptService
     public function __construct(FreeswitchEslService $esl, private string $testWebroot)
     {
         parent::__construct($esl);
+        $this->tlsDir = $testWebroot;
+    }
+
+    public function installTestCertificate(): string
+    {
+        [$pem, $key] = $this->selfSignedPem('fs.example.com');
+        $this->install($pem, $key);
+
+        return openssl_x509_fingerprint($pem, 'sha256');
     }
 
     public function config(): array

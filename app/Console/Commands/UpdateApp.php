@@ -71,6 +71,7 @@ use App\Console\Commands\Updates\Update235;
 use App\Console\Commands\Updates\Update236;
 use App\Console\Commands\Updates\Update238;
 use App\Console\Commands\Updates\Update239;
+use App\Console\Commands\Updates\Update240;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0925;
@@ -238,6 +239,7 @@ class UpdateApp extends Command
             '2.3.6' => Update236::class,
             '2.3.8' => Update238::class,
             '2.3.9' => Update239::class,
+            '2.4.0' => Update240::class,
             // Add more versions as needed
         ];
 
@@ -330,17 +332,18 @@ class UpdateApp extends Command
 
         $this->executeCommand('php artisan route:cache');
         foreach ($afterRouteCache as $updateClass => $pending) {
+            $component = $updateClass === Update239::class ? 'Nginx provisioning' : 'SIP Firewall';
             // A host configuration failure must not stop the remaining update steps.
             try {
                 $activated = app($updateClass)->afterRouteCache();
             } catch (\Throwable $error) {
                 $activated = false;
-                $this->warn('Could not activate Laravel provisioning. '.$error->getMessage());
+                $this->warn("Could not activate $component. ".$error->getMessage());
             }
             if (! $activated) {
-                $this->warn('Nginx provisioning update incomplete. Continuing the application update.');
+                $this->warn("$component update incomplete. Continuing the application update.");
                 if (is_file($pending)) {
-                    $this->warn('Resolve the nginx warning and rerun php artisan app:update to retry.');
+                    $this->warn("Resolve the $component warning and rerun php artisan app:update to retry.");
                 }
                 continue;
             }

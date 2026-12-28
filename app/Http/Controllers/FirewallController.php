@@ -6,6 +6,8 @@ use Inertia\Inertia;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Models\EventGuardLogs;
+use App\Services\SipFirewallRules;
+use App\Services\SipInvite\Block;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Pagination\Paginator;
@@ -17,12 +19,10 @@ use Illuminate\Support\Carbon;
 
 class FirewallController extends Controller
 {
-    public $filters = [];
     public $sortField;
     public $sortOrder;
     protected $viewName = 'Firewall';
-    protected $searchable = ['hostname', 'ip', 'filter', 'extension', 'user_agent'];
-    protected $sortable = ['hostname', 'ip', 'filter', 'extension', 'user_agent', 'date', 'status'];
+    protected $sortable = ['hostname', 'ip', 'filter', 'profile', 'extension', 'user_agent', 'date', 'expires', 'status'];
 
     public function __construct()
     {
@@ -62,14 +62,6 @@ class FirewallController extends Controller
             ], 403);
         }
 
-        $this->filters = [];
-
-        if (!empty($request->input('filter.search'))) {
-            $this->filters['search'] = $request->input('filter.search');
-        } elseif (!empty($request->input('filterData.search'))) {
-            $this->filters['search'] = $request->input('filterData.search');
-        }
-
         $sort = (string) $request->input('sort', $request->input('sortField', 'ip'));
         $this->sortOrder = str_starts_with($sort, '-') || $request->input('sortOrder') === 'desc' ? 'desc' : 'asc';
         $this->sortField = ltrim($sort, '-');
@@ -78,7 +70,9 @@ class FirewallController extends Controller
             $this->sortField = 'ip';
         }
 
-        $data = $this->builder($this->filters);
+        $data = $this->builder([
+            'search' => $request->filled('filter.search') ? $request->input('filter.search') : $request->input('filterData.search'),
+        ]);
 
         if ($paginate) {
             $data = $this->paginateCollection($data, $paginate);
@@ -96,7 +90,7 @@ class FirewallController extends Controller
         $data = $this->getBlockedIps();
 
         // Only query Event Guard rows for IPs that are actually blocked right now
-        $blockedIps = $data->pluck('ip')->filter()->unique()->values()->all();
+        $blockedIps = $data->where('filter', '!=', Block::CHAIN)->pluck('ip')->filter()->unique()->values()->all();
 
         // Get only the latest log row per blocked IP
         $eventGuardLogs = $this->getEventGuardLogs($blockedIps);
@@ -104,13 +98,12 @@ class FirewallController extends Controller
         // Merge db data into iptables data
         $data = $this->combineEventGuardLogs($data, $eventGuardLogs);
 
-        // Apply filters after enrichment
-        if (is_array($filters)) {
-            foreach ($filters as $field => $value) {
-                if (method_exists($this, $method = "filter" . ucfirst($field))) {
-                    $data = $this->$method($data, $value);
-                }
-            }
+        $search = (string) ($filters['search'] ?? '');
+        if ($search !== '') {
+            $data = $data->filter(fn ($item) => array_any(
+                ['hostname', 'ip', 'filter', 'profile', 'extension', 'user_agent'],
+                fn ($field) => stripos((string) ($item[$field] ?? ''), $search) !== false
+            ));
         }
 
         // Sort after merge/filter so UI sorts by final values
@@ -124,26 +117,6 @@ class FirewallController extends Controller
     }
 
     /**
-     * Case-insensitive search across selected fields.
-     */
-    protected function filterSearch($collection, $value)
-    {
-        $searchable = $this->searchable;
-
-        return $collection->filter(function ($item) use ($value, $searchable) {
-            foreach ($searchable as $field) {
-                $fieldValue = data_get($item, $field);
-
-                if ($fieldValue !== null && stripos((string) $fieldValue, $value) !== false) {
-                    return true;
-                }
-            }
-
-            return false;
-        });
-    }
-
-    /**
      * Parse iptables output and return blocked IP/subnet list.
      */
     public function getBlockedIps()
@@ -151,6 +124,7 @@ class FirewallController extends Controller
         $result = $this->getIptablesRules();
 
         $blockedIps = [];
+        $invites = [];
         $currentChain = '';
         $lines = explode("\n", $result);
         $hostname = gethostname();
@@ -161,6 +135,25 @@ class FirewallController extends Controller
                 continue;
             }
 
+            if ($currentChain === Block::CHAIN) {
+                $block = Block::parse($line);
+                if ($block && $block->end > now()->timestamp) {
+                    $invites[] = [
+                        'uuid' => $block->id,
+                        'target' => Block::CHAIN.':'.$block->id,
+                        'hostname' => $hostname,
+                        'ip' => $block->ip,
+                        'extension' => null,
+                        'user_agent' => null,
+                        'date' => Carbon::createFromTimestampUTC($block->start),
+                        'expires' => Carbon::createFromTimestampUTC($block->end),
+                        'profile' => $block->profile,
+                        'filter' => Block::CHAIN,
+                        'status' => 'blocked',
+                    ];
+                }
+                continue;
+            }
             if (strpos($line, 'DROP') !== false || strpos($line, 'REJECT') !== false) {
                 $parts = preg_split('/\s+/', trim($line));
 
@@ -192,6 +185,9 @@ class FirewallController extends Controller
                         'uuid' => (string) Str::uuid(),
                         'hostname' => $hostname,
                         'ip' => $source,
+                        'target' => $source,
+                        'profile' => null,
+                        'expires' => null,
                         'extension' => null,
                         'user_agent' => null,
                         'date' => null,
@@ -202,7 +198,7 @@ class FirewallController extends Controller
             }
         }
 
-        return collect($blockedIps)->unique('ip');
+        return collect($blockedIps)->unique('ip')->concat($invites);
     }
 
     /**
@@ -254,6 +250,7 @@ class FirewallController extends Controller
                 log_status
             ")
             ->whereIn('ip_address', $ips)
+            ->where(fn ($q) => $q->whereNull('filter')->orWhere('filter', '<>', Block::CHAIN))
             ->orderBy('ip_address')
             ->orderByDesc('log_date')
             ->get()
@@ -270,10 +267,13 @@ class FirewallController extends Controller
 
         $pageItems = $items->forPage($page, $perPage)->values();
 
-        $pageItems = $pageItems->map(function ($item) {
-            $item['date'] = !empty($item['date'])
-                ? Carbon::parse($item['date'])->format(local_datetime_format(null, false))
-                : null;
+        $zone = get_local_time_zone();
+        $format = local_datetime_format(null, false);
+        $pageItems = $pageItems->map(function ($item) use ($zone, $format) {
+            if ($item['expires']) {
+                $item['expires'] = $item['expires']->timezone($zone)->format($format);
+            }
+            $item['date'] = $item['date']?->timezone($zone)->format($format);
 
             return $item;
         });
@@ -299,14 +299,14 @@ class FirewallController extends Controller
         return $data->map(function ($item) use ($eventGuardLogs) {
             $ip = $item['ip'];
 
-            if (isset($eventGuardLogs[$ip])) {
+            if ($item['filter'] !== Block::CHAIN && isset($eventGuardLogs[$ip])) {
                 $log = $eventGuardLogs[$ip];
 
                 $item['uuid'] = $log->event_guard_log_uuid;
                 $item['hostname'] = $log->hostname ?: $item['hostname'];
                 $item['extension'] = $log->extension;
                 $item['user_agent'] = $log->user_agent;
-                $item['date'] = $log->log_date;
+                $item['date'] = $log->log_date ? Carbon::parse($log->log_date) : null;
                 $item['filter'] = $log->filter ?: $item['filter'];
                 $item['status'] = $log->log_status ?: $item['status'];
             }
@@ -315,10 +315,28 @@ class FirewallController extends Controller
         });
     }
 
-    public function destroy()
+    public function destroy(SipFirewallRules $firewall)
     {
+        abort_unless(userCheckPermission('firewall_list_view'), 403);
+        $validated = request()->validate(['items' => ['required', 'array'], 'items.*' => ['required', 'string']]);
+        $ids = $ips = [];
+        foreach (array_unique($validated['items']) as $target) {
+            if (str_starts_with($target, Block::CHAIN.':') && Str::isUuid($id = Str::after($target, ':'))) {
+                $ids[$id] = true;
+                continue;
+            }
+            [$ip, $prefix] = array_pad(explode('/', $target, 2), 2, null);
+            abort_unless(filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+                && ($prefix === null || (ctype_digit($prefix) && (int) $prefix <= 32)), 422);
+            $ips[] = $target;
+        }
         try {
-            foreach (request('items', []) as $ip) {
+            if ($ids) {
+                foreach (array_intersect_key($firewall->inviteBlocks(), $ids) as $block) {
+                    $firewall->removeInvite($block, 'unblocked');
+                }
+            }
+            foreach ($ips as $ip) {
                 $fail2banProcess = new Process(['sudo', '-n', 'fail2ban-client', 'unban', 'ip', $ip]);
                 $fail2banProcess->setTimeout(10);
                 $fail2banProcess->run();
@@ -330,7 +348,7 @@ class FirewallController extends Controller
                 }
             }
 
-            $result = $this->getIptablesRules();
+            $result = $ips ? $this->getIptablesRules() : '';
 
             $lines = explode("\n", $result);
             $rulesToDelete = [];
@@ -342,21 +360,13 @@ class FirewallController extends Controller
                     continue;
                 }
 
-                foreach (request('items', []) as $ip) {
-                    if (
-                        strpos($line, $ip) !== false &&
-                        (strpos($line, 'DROP') !== false || strpos($line, 'REJECT') !== false)
-                    ) {
-                        $parts = preg_split('/\s+/', trim($line));
-
-                        if (isset($parts[0]) && is_numeric($parts[0]) && $currentChain) {
-                            $rulesToDelete[] = [
-                                'chain' => $currentChain,
-                                'line' => $parts[0],
-                                'ip' => $ip,
-                            ];
-                        }
-                    }
+                if (!$currentChain || $currentChain === Block::CHAIN) {
+                    continue;
+                }
+                $parts = preg_split('/\s+/', trim($line));
+                if (isset($parts[4]) && ctype_digit($parts[0]) && in_array($parts[1], ['DROP', 'REJECT'], true)
+                    && in_array($parts[4], $ips, true)) {
+                    $rulesToDelete[] = ['chain' => $currentChain, 'line' => $parts[0], 'ip' => $parts[4]];
                 }
             }
 
@@ -389,7 +399,11 @@ class FirewallController extends Controller
                 }
             }
 
-            EventGuardLogs::whereIn('ip_address', request('items', []))->delete();
+            if ($ips) {
+                EventGuardLogs::whereIn('ip_address', $ips)
+                    ->where(fn ($q) => $q->whereNull('filter')->orWhere('filter', '<>', Block::CHAIN))
+                    ->delete();
+            }
 
             return response()->json([
                 'messages' => ['success' => [__('Request to unblock IP addresses was successful')]]
@@ -495,7 +509,7 @@ class FirewallController extends Controller
                 ], 403);
             }
 
-            $ips = $this->getData(request(), false)->pluck('ip');
+            $ips = $this->getData(request(), false)->pluck('target');
 
             return response()->json([
                 'messages' => ['success' => [__('All items selected')]],

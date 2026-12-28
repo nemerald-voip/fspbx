@@ -12,7 +12,6 @@ class ActiveCallsController extends Controller
 {
 
     protected $viewName = 'ActiveCalls';
-    protected $searchable = ['cid_name', 'cid_num', 'dest', 'application_data', 'application', 'read_codec', 'write_codec', 'secure'];
     protected $allowedSortFields = [
         'context',
         'created_epoch',
@@ -147,45 +146,16 @@ class ActiveCallsController extends Controller
             });
         }
 
-        // Apply additional filters, if any
-        if (is_array($filters)) {
-            foreach ($filters as $field => $value) {
-                if ($value === null || $value === '') {
-                    continue;
-                }
-
-                if (method_exists($this, $method = "filter" . ucfirst($field))) {
-                    // Pass the collection by reference to modify it directly
-                    $data = $this->$method($data, $value);
-                }
-            }
+        $search = (string) ($filters['search'] ?? '');
+        if ($search !== '') {
+            $data = $data->filter(fn ($item) => array_any(
+                ['cid_name', 'cid_num', 'dest', 'application_data', 'application', 'read_codec', 'write_codec', 'secure'],
+                fn ($field) => stripos((string) ($item[$field] ?? ''), $search) !== false
+            ));
         }
 
-        return $data->values(); // Ensure re-indexing of the collection
+        return $data->values();
     }
-
-    /**
-     * @param $collection
-     * @param $value
-     * @return void
-     */
-    protected function filterSearch($collection, $value)
-    {
-        $searchable = $this->searchable;
-
-        // Case-insensitive partial string search in the specified fields
-        $collection = $collection->filter(function ($item) use ($value, $searchable) {
-            foreach ($searchable as $field) {
-                if (stripos($item[$field] ?? '', $value) !== false) {
-                    return true;
-                }
-            }
-            return false;
-        });
-
-        return $collection;
-    }
-
 
     public function handleAction(FreeswitchEslService $eslService)
     {

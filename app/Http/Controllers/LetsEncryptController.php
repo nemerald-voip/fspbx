@@ -147,6 +147,7 @@ class LetsEncryptController extends Controller
 
             return response()->json([
                 'messages' => ['success' => [$changed ? 'Certificate installed.' : 'Certificate already current.']],
+                'fingerprint' => openssl_x509_fingerprint($validated['certificate'], 'sha256'),
                 'reload' => $reload,
             ]);
         } catch (Throwable $e) {

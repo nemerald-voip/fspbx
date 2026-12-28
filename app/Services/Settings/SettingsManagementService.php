@@ -849,6 +849,7 @@ class SettingsManagementService
             'cdr' => 'CDR',
             'ldap' => 'LDAP',
             'ivr_menu' => 'IVR Menu',
+            'sip_firewall' => 'SIP Firewall',
             default => Str::of($category)->replace(['_', '-'], ' ')->title()->toString(),
         };
     }

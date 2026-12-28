@@ -22,6 +22,11 @@ The SIP firewall service watches for rejected credentials when phones register o
 
 - `sip-auth-fail` means repeated attempts from that address used credentials the PBX rejected.
 - `sip-auth-ip` means the request went directly to the PBX’s numeric IP address. The first rejected attempt can trigger a block.
+- `sip-invite` means three different call attempts from the same address on one SIP profile timed out before routing within ten minutes. An unanswered ringing phone does not count.
+
+**An INVITE block affects all services on that server**, including the web interface and provisioning. **Profile** shows where the attempts arrived. **Expires** shows when the block ends in your account’s time zone. The first two blocks on the same profile last one hour each. A third block within 24 hours lasts 24 hours. Repeated traffic does not extend an active block.
+
+FS PBX discovers running SIP profiles when the firewall starts, after reconnection and once a day. Restart the SIP firewall to pick up new profiles immediately.
 
 The firewall **whitelists IP addresses and subnets** that have an **Allow** entry in **Advanced → Access Control**. These addresses are exempt from automatic SIP blocks. The firewall also checks for registered phones and recent successful web logins from the same address, which helps protect offices that share a public IP. [Whitelist an office address in Access Control](./03-access-control.md#whitelist-an-office-address)
 
@@ -33,7 +38,13 @@ For a SIP trunk, enter the carrier’s incoming addresses on the gateway’s **P
 2. Find the address on **Status → Firewall**. Click **Unblock** on its row, then **Unblock** again to confirm. To remove several known blocks together, select their checkboxes and choose **Bulk Actions → Unblock**.
 3. Search again to confirm the block is gone. Let the phone retry, then open **Status → Registrations** to confirm the extension is back online.
 
-If you added an address to the ACL after it was blocked, use **Unblock** to clear the existing block.
+If you added an address to the ACL after it was blocked, use **Unblock** to clear the existing block. Removing a **sip-invite** row leaves other blocks for that IP in place. Check for another row if access is still blocked.
+
+## Turn abandoned INVITE blocking on or off
+
+INVITE protection is on by default for all accounts. In **Advanced → Default Settings**, search for **invite_enabled** in the **SIP Firewall** category. Disable the row to turn protection off. To turn it back on, enable the row and set **Value** to **true**.
+
+The running firewall checks this setting every 10 seconds. Turning protection off clears temporary **sip-invite** blocks. Authentication protection stays active. If your servers share Default Settings, the change applies to each of them.
 
 ## Block an address manually
 

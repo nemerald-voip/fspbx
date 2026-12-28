@@ -13,6 +13,7 @@ use App\Models\VmNotifyProfileRecipient;
 use App\Models\VoicemailGreetings;
 use App\Models\Voicemails;
 use App\Services\OpenAIService;
+use App\Services\VoicemailMessageAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -901,6 +902,14 @@ class VoicemailController extends Controller
     {
         if ($domain !== session('domain_name')) {
             abort(403);
+        }
+
+        // Older message download URLs share this route with greetings and recorded names.
+        abort_if(strpbrk($voicemail_id.$file, '/\\') !== false, 404);
+        if (str_starts_with($file, 'msg_')) {
+            abort_unless(preg_match('/^msg_([a-f0-9-]{36})\.(wav|mp3)$/iD', $file, $match), 404);
+            $message = app(VoicemailMessageAccessService::class)->message($match[1]);
+            abort_unless($message->voicemail?->voicemail_id === $voicemail_id, 404);
         }
 
         $filePath = "{$domain}/{$voicemail_id}/{$file}";

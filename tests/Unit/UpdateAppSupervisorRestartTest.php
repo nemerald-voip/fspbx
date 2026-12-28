@@ -227,6 +227,31 @@ class UpdateAppSupervisorRestartTest extends TestCase
         }
     }
 
+    public function test_upgrade_restarts_an_installed_sip_firewall_once_after_refreshing_configuration(): void
+    {
+        mkdir($this->directory.'/storage/framework', 0777, true);
+        $files = $this->createStub(Filesystem::class);
+        $files->method('exists')->willReturnCallback(fn ($path) => $path === '/etc/systemd/system/fspbx-sip-firewall.service');
+        $this->app->instance('files', $files);
+        $this->app['config']->set('app.version', '2.3.9');
+        $modules = $this->createStub(ProFeaturesService::class);
+        $modules->method('getSupervisorProgramsToRestart')->willReturn([]);
+        $this->app->instance(ProFeaturesService::class, $modules);
+        $restart = fn ($process) => $process->command === ['systemctl', 'try-restart', 'fspbx-sip-firewall.service'];
+        Process::fake(function ($process) use ($restart) {
+            if ($restart($process)) {
+                $this->assertTrue(config('fixture.routes_cached'));
+            }
+            return Process::result();
+        });
+
+        file_put_contents($this->directory.'/config/version.php', '<?php return ["release" => "2.4.0"];');
+        $this->command()->handle();
+        $this->assertSame('2.4.0', config('app.version'));
+        $this->command()->handle();
+        Process::assertRanTimes($restart, 1);
+    }
+
     private function prepareCdrUpgrade(array $modulePrograms = [], array $nginxResults = [true]): void
     {
         mkdir($this->directory.'/storage/framework', 0777, true);

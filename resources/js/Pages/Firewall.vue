@@ -69,6 +69,13 @@
                     </div>
                 </TableColumnHeader>
                 <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
+                    <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('profile')">
+                        <span class="mr-2">{{ $t('Profile') }}</span>
+                        <ChevronUpIcon v-if="sortData.name === 'profile' && sortData.order === 'asc'" class="h-4 w-4 text-gray-500" />
+                        <ChevronDownIcon v-else-if="sortData.name === 'profile'" class="h-4 w-4 text-gray-500" />
+                    </div>
+                </TableColumnHeader>
+                <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
                     <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('extension')">
                         <span class="mr-2">{{ $t('Extension') }}</span>
                         <ChevronUpIcon v-if="sortData.name === 'extension' && sortData.order === 'asc'"
@@ -96,6 +103,13 @@
                     </div>
                 </TableColumnHeader>
                 <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
+                    <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('expires')">
+                        <span class="mr-2">{{ $t('Expires') }}</span>
+                        <ChevronUpIcon v-if="sortData.name === 'expires' && sortData.order === 'asc'" class="h-4 w-4 text-gray-500" />
+                        <ChevronDownIcon v-else-if="sortData.name === 'expires'" class="h-4 w-4 text-gray-500" />
+                    </div>
+                </TableColumnHeader>
+                <TableColumnHeader class="px-2 py-3.5 text-left text-sm font-semibold text-gray-900">
                     <div class="flex items-center cursor-pointer select-none" @click="handleSortRequest('status')">
                         <span class="mr-2">{{ $t('Status') }}</span>
                         <ChevronUpIcon v-if="sortData.name === 'status' && sortData.order === 'asc'"
@@ -108,7 +122,7 @@
             </template>
 
             <template v-if="selectPageItems" v-slot:current-selection>
-                <td colspan="8">
+                <td colspan="10">
                     <div class="text-sm text-center m-2">
                         <span class="font-semibold ">{{ $t(':count selected', { count: selectedItems.length }) }}</span>
                         <button v-if="!selectAll && selectedItems.length != data.total"
@@ -130,7 +144,7 @@
                     <TableField class="whitespace-nowrap px-4 py-2 text-sm text-gray-500 " :text="row.hostname">
                         <div class="flex items-center">
                             <input v-if="row.hostname" v-model="selectedItems" type="checkbox" name="action_box[]"
-                                :value="row.ip" class="h-4 w-4 rounded border-gray-300 text-indigo-600">
+                                :value="row.target" class="h-4 w-4 rounded border-gray-300 text-indigo-600">
                             <div class="ml-9">
                                 {{ row.hostname }}
                             </div>
@@ -142,11 +156,13 @@
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.ip" />
 
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.filter" />
+                    <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.profile || '—'" />
 
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.extension" />
 
                     <TableField class="truncate max-w-64 px-2 py-2 text-sm text-gray-500" :text="row.user_agent" />
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.date" />
+                    <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.expires || '—'" />
                     <TableField class="whitespace-nowrap px-2 py-2 text-sm text-gray-500" :text="row.status">
                         <Badge :text="row.status === 'blocked' ? $t('Blocked') : row.status" :backgroundColor="determineColor(row.status).backgroundColor"
                             :textColor="determineColor(row.status).textColor"
@@ -163,7 +179,7 @@
 
 
                                     <div class="flex items-center  font-medium text-blue-600 hover:text-blue-500 hover:cursor-pointer"
-                                        @click="handleSingleItemDeleteRequest(row.ip)">
+                                        @click="handleSingleItemDeleteRequest(row.target)">
                                         {{ $t('Unblock') }}
                                     </div>
 
@@ -347,16 +363,16 @@ const handleCreateRequest = (form) => {
 };
 
 
-const handleSingleItemDeleteRequest = (ip) => {
+const handleSingleItemDeleteRequest = (target) => {
     confirmationModalTrigger.value = true;
-    confirmDeleteAction.value = () => executeSingleDelete(ip);
+    confirmDeleteAction.value = () => executeSingleDelete(target);
 }
 
-const executeSingleDelete = (ip) => {
+const executeSingleDelete = (target) => {
     confirmationModalLoading.value = true;
 
     axios.post(props.routes.unblock,
-        { 'items': [ip] },
+        { 'items': [target] },
     )
         .then((response) => {
             showNotification('success', response.data.messages);
@@ -488,7 +504,7 @@ const handleErrorResponse = (error) => {
 
 const handleSelectPageItems = () => {
     if (selectPageItems.value) {
-        selectedItems.value = data.value.data.map(item => item.ip);
+        selectedItems.value = data.value.data.map(item => item.target);
     } else {
         selectedItems.value = [];
     }

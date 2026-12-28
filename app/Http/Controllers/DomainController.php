@@ -14,10 +14,13 @@ use Spatie\QueryBuilder\QueryBuilder;
 use App\Services\SessionDomainService;
 use Spatie\QueryBuilder\AllowedFilter;
 use Illuminate\Support\Facades\Session;
+use App\Http\Requests\BulkDeleteDomainRequest;
 use App\Http\Requests\StoreDomainRequest;
 use App\Http\Requests\SwitchDomainRequest;
 use App\Http\Requests\UpdateDomainRequest;
+use App\Services\Auth\PermissionService;
 use App\Services\SipRegistrationSummaryService;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Throwable;
 
@@ -420,35 +423,25 @@ class DomainController extends Controller
     /**
      * Bulk delete selected domains.
      */
-    public function bulkDelete(Domain $domain)
+    public function bulkDelete(BulkDeleteDomainRequest $request, PermissionService $permissions)
     {
+        $items = $request->validated('items');
+        $allowed = $permissions->allowedDomainUuids($request->user());
+        abort_if($allowed !== null && array_diff($items, $allowed->all()), 403, __('Domain access denied.'));
+
         try {
-            DB::beginTransaction();
+            DB::transaction(function () use ($items) {
+                // Check the entire selection before triggering any account cleanup.
+                $domains = Domain::whereIn('domain_uuid', $items)
+                    ->orderBy('domain_uuid')
+                    ->lockForUpdate()
+                    ->get(['domain_uuid', 'domain_name']);
+                abort_unless($domains->count() === count($items), 404);
 
-            $items = request('items', []);
-
-            if (empty($items) || !is_array($items)) {
-                return response()->json([
-                    'success' => false,
-                    'errors'  => ['request' => [__('No domains were selected for deletion.')]],
-                ], 422);
-            }
-
-            // Fetch all domains to delete
-            $domains = Domain::whereIn('domain_uuid', $items)
-                ->get([
-                    'domain_uuid',
-                    'domain_name'
-                ]);
-
-            foreach ($domains as $domain) {
-                // If you ever need to guard special domains (like admin.localhost), do it here:
-                // if ($domain->domain_name === 'admin.localhost') { continue; }
-
-                $domain->delete();
-            }
-
-            DB::commit();
+                foreach ($domains as $domain) {
+                    $domain->delete();
+                }
+            });
 
             // Remove deleted domains from session
             $this->sessionDomainService->refreshForUser(Auth::user());
@@ -456,9 +449,9 @@ class DomainController extends Controller
             return response()->json([
                 'messages' => ['server' => [__('All selected domains have been deleted successfully.')]],
             ], 200);
+        } catch (HttpExceptionInterface $e) {
+            throw $e;
         } catch (\Exception $e) {
-            DB::rollBack();
-
             logger(
                 'DomainController@bulkDelete error: ' .
                     $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine()

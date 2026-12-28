@@ -94,7 +94,7 @@ class Kernel extends ConsoleKernel
             $schedule->job(new \App\Jobs\CheckFaxServiceStatus())->everyThirtyMinutes();
         }
 
-        // Renew FreeSWITCH Let's Encrypt TLS certificate (no-ops until < 30 days remain)
+        // Renew at 30 days or less and keep clustered peers in sync daily.
         if (isset($jobSettings['renew_tls_certificates']) && $jobSettings['renew_tls_certificates'] === "true") {
             $schedule->job(new RenewTlsCertificate())
                 ->dailyAt('03:30')

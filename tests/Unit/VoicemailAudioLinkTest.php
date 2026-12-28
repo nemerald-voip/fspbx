@@ -83,7 +83,10 @@ class VoicemailAudioLinkTest extends TestCase
         DB::statement('CREATE TABLE v_extensions (extension_uuid TEXT PRIMARY KEY, domain_uuid TEXT, extension TEXT, effective_caller_id_name TEXT)');
         $domain = $this->message->domain_uuid;
         Cache::put($domain.'_timeZone', 'UTC');
-        session(['domain_uuid' => $domain, 'permissions' => [(object) ['permission_name' => 'voicemail_message_view']]]);
+        session(['domain_uuid' => $domain, 'permissions' => [
+            (object) ['permission_name' => 'voicemail_message_view'],
+            (object) ['permission_name' => 'voicemail_view'],
+        ]]);
         $mailbox = $this->message->voicemail_uuid;
         $uuid = $this->message->getKey();
         $open = function (string $play) use ($mailbox) {
