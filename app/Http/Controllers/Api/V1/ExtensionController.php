@@ -13,6 +13,7 @@ use App\Data\Api\V1\ExtensionData;
 use App\Data\Api\V1\ExtensionSipCredentialsData;
 use App\Services\ExtensionPasswordService;
 use App\Services\Auth\PermissionService;
+use App\Services\ExtensionForwardingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
@@ -316,7 +317,12 @@ class ExtensionController extends Controller
      *   "forward_busy_enabled": false,
      *   "forward_no_answer_enabled": false,
      *   "forward_user_not_registered_enabled": false,
-     *   "follow_me_enabled": false
+     *   "follow_me_enabled": false,
+     *   "forward_all": {"enabled": false, "action": "extensions", "target": "1002"},
+     *   "forward_busy": {"enabled": false, "action": null, "target": null},
+     *   "forward_no_answer": {"enabled": false, "action": "voicemails", "target": "1001"},
+     *   "forward_user_not_registered": {"enabled": false, "action": "external", "target": "+12135551212"},
+     *   "follow_me": {"enabled": false, "destinations": [{"destination": "1001", "delay": 0, "timeout": 20, "prompt": false}]}
      * }
      *
      * @response 400 scenario="Invalid domain UUID" {
@@ -454,6 +460,11 @@ class ExtensionController extends Controller
                 'forward_no_answer_enabled',
                 'forward_user_not_registered_enabled',
                 'follow_me_enabled',
+                'forward_all_destination',
+                'forward_busy_destination',
+                'forward_no_answer_destination',
+                'forward_user_not_registered_destination',
+                'follow_me_uuid',
             ])
             ->first();
 
@@ -512,7 +523,7 @@ class ExtensionController extends Controller
             follow_me_enabled: $toBool($e->follow_me_enabled),
         );
 
-        return response()->json($payload->toArray(), 200);
+        return response()->json([...$payload->toArray(), ...app(ExtensionForwardingService::class)->read($e)], 200);
     }
 
 
@@ -975,6 +986,9 @@ class ExtensionController extends Controller
      *
      * Requires access to the account and the `extension_edit` permission.
      *
+     * Forwarding and follow me each need one more permission, listed with the field. A
+     * request without it is refused and nothing is saved.
+     *
      * @group Extensions
      * @authenticated
      *
@@ -1006,7 +1020,12 @@ class ExtensionController extends Controller
      *   "forward_busy_enabled": null,
      *   "forward_no_answer_enabled": null,
      *   "forward_user_not_registered_enabled": null,
-     *   "follow_me_enabled": null
+     *   "follow_me_enabled": false,
+     *   "forward_all": {"enabled": false, "action": "extensions", "target": "1002"},
+     *   "forward_busy": {"enabled": false, "action": null, "target": null},
+     *   "forward_no_answer": {"enabled": false, "action": "voicemails", "target": "1001"},
+     *   "forward_user_not_registered": {"enabled": false, "action": "external", "target": "+12135551212"},
+     *   "follow_me": {"enabled": false, "destinations": [{"destination": "1001", "delay": 0, "timeout": 20, "prompt": false}]}
      * }
      *
      * @response 401 scenario="Unauthenticated" {
@@ -1114,6 +1133,12 @@ class ExtensionController extends Controller
             $this->checkUserContext($request, $domain, $inputs['user_context']);
         }
 
+        $forwarding = app(ExtensionForwardingService::class);
+        $this->checkForwardingPermissions($request, $domain, $inputs);
+        if (isset($inputs['follow_me'])) {
+            $forwarding->assertFollowMeIsUsable($extension, $inputs['follow_me']);
+        }
+
         // Keep old values for cache flush (and voicemail lookup fallback)
         $oldExtNumber = (string) $extension->extension;
         $oldContext   = (string) ($extension->user_context ?? $domain->domain_name);
@@ -1207,6 +1232,8 @@ class ExtensionController extends Controller
             $update['effective_caller_id_number'] = $newExtNumber;
         }
 
+        $update += $forwarding->forwardingColumns($extension, $inputs);
+
         // Voicemail touch semantics:
         // - if voicemail_enabled omitted => do not touch voicemail at all
         $touchVoicemail  = array_key_exists('voicemail_enabled', $inputs);
@@ -1240,8 +1267,14 @@ class ExtensionController extends Controller
                 $touchVoicemailBecauseFields,
                 $newExtNumber,
                 $oldExtNumber,
-                $boolText
+                $boolText,
+                $forwarding,
+                $user
             ) {
+                if (isset($inputs['follow_me'])) {
+                    $update += $forwarding->saveFollowMe($extension, $inputs['follow_me'], $user->user_uuid);
+                }
+
                 // 1) Update extension (only if something to change)
                 if (! empty($update)) {
                     $extension->fill($update);
@@ -1451,7 +1484,7 @@ class ExtensionController extends Controller
                 follow_me_enabled: filter_var($fresh->follow_me_enabled, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
             );
 
-            return response()->json($payload->toArray(), 200);
+            return response()->json([...$payload->toArray(), ...$forwarding->read($fresh)], 200);
         } catch (\Exception $e) {
 
             logger('API Extension update QueryException: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
@@ -1462,6 +1495,16 @@ class ExtensionController extends Controller
         }
     }
 
+
+    private function checkForwardingPermissions(Request $request, Domain $domain, array $inputs): void
+    {
+        foreach (ExtensionForwardingService::PERMISSIONS as $field => $permission) {
+            if (array_key_exists($field, $inputs)
+                && ! app(PermissionService::class)->userHasPermission($request->user(), $permission, $domain->domain_uuid)) {
+                throw new ApiException(403, 'invalid_request_error', "Setting {$field} requires the {$permission} permission.", 'forbidden_permission', $field);
+            }
+        }
+    }
 
     private function checkUserContext(Request $request, Domain $domain, string $context): void
     {

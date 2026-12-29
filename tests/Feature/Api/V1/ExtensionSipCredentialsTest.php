@@ -445,7 +445,9 @@ class ExtensionSipCredentialsTest extends TestCase
             $this->assertFalse($parameters['directory_first_name']->required);
             $this->assertTrue($parameters['directory_first_name']->nullable);
             $this->assertStringNotContainsString('required unless', $parameters['directory_first_name']->description);
-            $this->assertSame('user_context', array_key_last($parameters));
+            // Scribe lists the fields of array items last, so compare top-level fields only.
+            $topLevel = array_filter(array_keys($parameters), fn ($name) => ! str_contains($name, '.'));
+            $this->assertSame('user_context', end($topLevel));
             if ($method === 'POST') {
                 $this->assertSame(['extension', 'voicemail_enabled', 'directory_first_name'], array_slice(array_keys($parameters), 0, 3));
             }
