@@ -268,6 +268,13 @@ class AudioPlaybackTest extends TestCase
         $this->assertDatabaseHas('v_voicemails', ['voicemail_uuid' => self::VOICEMAIL, 'greeting_id' => '4']);
     }
 
+    public function test_deleting_a_voicemail_removes_only_its_own_greetings(): void
+    {
+        $this->deleteJson($this->base().'/voicemails/'.self::VOICEMAIL)->assertOk();
+        $this->assertDatabaseMissing('v_voicemail_greetings', ['voicemail_greeting_uuid' => self::GREETING]);
+        $this->assertDatabaseHas('v_voicemail_greetings', ['voicemail_greeting_uuid' => self::FOREIGN_GREETING]);
+    }
+
     public static function audio(): array
     {
         return [
