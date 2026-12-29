@@ -108,6 +108,26 @@ class NativeCdrImportTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_dialed_zero_is_preserved_separately_from_the_answering_extension(): void
+    {
+        foreach ([
+            ['a', '<caller_destination>0</caller_destination>', '0'],
+            ['a', '<caller_destination>0</caller_destination><dialed_user>7101</dialed_user>', '0'],
+            ['b', '<sip_h_caller_destination>0</sip_h_caller_destination><caller_destination>7101</caller_destination>', '0'],
+            ['b', '<sip_h_caller_destination/><caller_destination/><dialed_user>7101</dialed_user>', '7101'],
+        ] as [$leg, $variables, $expected]) {
+            $id = (string) Str::uuid();
+            $xml = $this->xml($id, '<call_direction>local</call_direction>'
+                .'<last_sent_callee_id_number>7101</last_sent_callee_id_number>'.$variables);
+            file_put_contents($this->spool.'/'.$leg.'_'.$id.'.cdr.xml', $xml);
+            $this->batch()->assertSuccessful();
+
+            $row = DB::table('v_xml_cdr')->where('xml_cdr_uuid', $id)->sole();
+            $this->assertSame($expected, $row->caller_destination, $variables);
+            $this->assertSame('7101', $row->destination_number);
+        }
+    }
+
     public function test_invalid_optional_number_is_skipped_without_losing_the_leg_or_logging_contents(): void
     {
         DB::statement('alter table v_xml_cdr alter column fixture_field type integer using fixture_field::integer');

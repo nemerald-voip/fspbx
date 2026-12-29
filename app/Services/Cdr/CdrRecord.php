@@ -24,6 +24,14 @@ final class CdrRecord
             $destination = substr($destination, strlen($prefix));
         }
 
+        // "0" is a valid dialed number, even when another extension answers.
+        foreach (['sip_h_caller_destination', 'caller_destination', 'dialed_user'] as $field) {
+            $callerDestination = $v($field);
+            if ($callerDestination !== '') {
+                break;
+            }
+        }
+
         $missed = $this->missed($doc);
         $status = CallLeg::status($vars, $destination, $missed);
         $pickupCaller = CdrPickupHistory::originalCaller($doc->details['variables'], $doc->pickup);
@@ -79,7 +87,7 @@ final class CdrRecord
             'call_center_queue_uuid' => Str::isUuid($queue) ? $queue : null,
             'direction' => $v('cc_side') === 'agent' && ($callbacks['cc_callback_role'] ?? '') !== 'agent' ? 'inbound' : $direction,
             'caller_id_name' => $name, 'caller_id_number' => $number, 'destination_number' => $destination,
-            'caller_destination' => $v('sip_h_caller_destination') ?: ($v('caller_destination') ?: $v('dialed_user')),
+            'caller_destination' => $callerDestination,
             'source_number' => $v('effective_caller_id_number'), 'network_addr' => $v('sip_network_ip'),
             'status' => $status, 'missed_call' => in_array($status, ['answered','callback_requested'], true) ? 'false' : $missed,
             'voicemail_message' => $v('voicemail_answer_stamp') !== '' && (int) $v('voicemail_message_seconds') > 0,
