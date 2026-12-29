@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\ExtensionStatisticController;
 use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\RingGroupController;
 use App\Http\Controllers\Api\V1\VoicemailController;
+use App\Http\Controllers\Api\V1\VoicemailGreetingController;
 use App\Http\Controllers\Api\V1\PhoneNumberController;
 use App\Http\Controllers\Api\V1\CdrController;
 use App\Http\Controllers\Api\V1\ClickToDialController;
@@ -153,6 +154,24 @@ Route::middleware(['auth:sanctum', 'api.token.auth', 'throttle:api'])->group(fun
 
     /*
     |--------------------------------------------------------------------------
+    | Voicemail Greetings (domain-scoped)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings', [VoicemailGreetingController::class, 'index'])
+        ->middleware('user.authorize:voicemail_view');
+    Route::post('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings', [VoicemailGreetingController::class, 'store'])
+        ->middleware('user.authorize:voicemail_edit');
+    Route::get('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings/{voicemail_greeting_uuid}', [VoicemailGreetingController::class, 'show'])
+        ->middleware('user.authorize:voicemail_view');
+    Route::patch('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings/{voicemail_greeting_uuid}', [VoicemailGreetingController::class, 'update'])
+        ->middleware('user.authorize:voicemail_edit');
+    Route::delete('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings/{voicemail_greeting_uuid}', [VoicemailGreetingController::class, 'destroy'])
+        ->middleware('user.authorize:voicemail_edit');
+    Route::get('/domains/{domain_uuid}/voicemails/{voicemail_uuid}/greetings/{voicemail_greeting_uuid}/audio-url', [VoicemailGreetingController::class, 'audioUrl'])
+        ->middleware('user.authorize:voicemail_view');
+
+    /*
+    |--------------------------------------------------------------------------
     | Ring Groups (domain-scoped)
     |--------------------------------------------------------------------------
     */
@@ -290,6 +309,8 @@ Route::middleware(['auth:sanctum', 'api.token.auth', 'throttle:api'])->group(fun
         ->middleware('user.authorize:recording_upload');
     Route::get('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'show'])
         ->middleware('user.authorize:recording_view');
+    Route::get('/domains/{domain_uuid}/recordings/{recording_uuid}/audio-url', [RecordingController::class, 'audioUrl'])
+        ->middleware('user.authorize:recording_play');
     Route::patch('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'update'])
         ->middleware('user.authorize:recording_upload');
     Route::delete('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'destroy'])

@@ -8,6 +8,7 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AiAgentController;
 use App\Http\Controllers\AppsController;
 use App\Http\Controllers\AppsCredentialsController;
+use App\Http\Controllers\AudioLinkController;
 use App\Http\Controllers\Auth\ForgotPasswordController;
 use App\Http\Controllers\BusinessHoursController;
 use App\Http\Controllers\FlagsController;
@@ -177,6 +178,15 @@ Route::match(['GET', 'HEAD'], '/prov/{path}', [ProvisioningController::class, 's
 // Call Recordings
 Route::get('/call-detail-records/recordings/{uuid}/stream', [CallRecordingController::class, 'stream'])->name('cdrs.recording.stream');
 Route::get('/call-detail-records/recordings/{uuid}/download', [CallRecordingController::class, 'download'])->name('cdrs.recording.download');
+
+// Signed links issued by the v1 API for recordings and voicemail greetings. API callers have no
+// web session, so the signature is the authorization and the session stack is skipped.
+Route::middleware('signed')->withoutMiddleware('web')->controller(AudioLinkController::class)->group(function () {
+    Route::get('/audio/recordings/{uuid}/stream', 'streamRecording')->name('audio.recordings.stream');
+    Route::get('/audio/recordings/{uuid}/download', 'downloadRecording')->name('audio.recordings.download');
+    Route::get('/audio/voicemail-greetings/{uuid}/stream', 'streamGreeting')->name('audio.voicemail-greetings.stream');
+    Route::get('/audio/voicemail-greetings/{uuid}/download', 'downloadGreeting')->name('audio.voicemail-greetings.download');
+});
 
 // Signed voicemail recording download links sent by email.
 Route::get('/voicemails/messages/{message_uuid}/public-download', [VoicemailMessagesController::class, 'downloadSignedVoicemailMessage'])
