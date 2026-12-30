@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Carbon\Carbon;
 use Inertia\Inertia;
+use App\Models\Domain;
 use App\Models\Dialplans;
 use App\Models\RingGroups;
 use App\Models\FusionCache;
@@ -400,7 +401,7 @@ class BusinessHoursController extends Controller
             $locked = $businessHour->exists
                 ? BusinessHour::whereKey($businessHour->uuid)->lockForUpdate()->firstOrFail()
                 : $businessHour;
-            $context = $this->persistDialplan($locked, session('domain_name') ?? $locked->context, false);
+            $context = $this->persistDialplan($locked, $this->domainName($locked), false);
             $businessHour->dialplan_uuid = $locked->dialplan_uuid;
             return $context;
         });
@@ -409,6 +410,16 @@ class BusinessHoursController extends Controller
             FusionCache::clear('dialplan:' . $context);
             app(FreeswitchEslService::class)->rawCommand('bgapi reloadxml');
         });
+    }
+
+    /** Destinations must stay in the schedule's own account. An API request may come with a session for another one. */
+    private function domainName(BusinessHour $businessHour): string
+    {
+        if (session('domain_uuid') === $businessHour->domain_uuid && filled(session('domain_name'))) {
+            return session('domain_name');
+        }
+
+        return Domain::whereKey($businessHour->domain_uuid)->value('domain_name') ?? $businessHour->context;
     }
 
     /** The caller locks the schedule before rendering. Return the changed dialplan context. */
