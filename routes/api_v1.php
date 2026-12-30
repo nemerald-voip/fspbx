@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\RingGroupController;
 use App\Http\Controllers\Api\V1\VoicemailController;
 use App\Http\Controllers\Api\V1\PhoneNumberController;
+use App\Http\Controllers\Api\V1\CallFlowController;
 use App\Http\Controllers\Api\V1\CdrController;
 use App\Http\Controllers\Api\V1\ClickToDialController;
 use App\Http\Controllers\Api\V1\PhoneControlController;
@@ -294,4 +295,20 @@ Route::middleware(['auth:sanctum', 'api.token.auth', 'throttle:api'])->group(fun
         ->middleware('user.authorize:recording_upload');
     Route::delete('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'destroy'])
         ->middleware('user.authorize:recording_delete');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Call Flows (domain-scoped)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/domains/{domain_uuid}/call-flows', [CallFlowController::class, 'index'])
+        ->middleware('user.authorize:call_flow_view');
+    Route::post('/domains/{domain_uuid}/call-flows', [CallFlowController::class, 'store'])
+        ->middleware('user.authorize:call_flow_add');
+    Route::get('/domains/{domain_uuid}/call-flows/{call_flow_uuid}', [CallFlowController::class, 'show'])
+        ->middleware('user.authorize:call_flow_view');
+    Route::patch('/domains/{domain_uuid}/call-flows/{call_flow_uuid}', [CallFlowController::class, 'update'])
+        ->middleware('user.authorize:call_flow_edit');
+    Route::delete('/domains/{domain_uuid}/call-flows/{call_flow_uuid}', [CallFlowController::class, 'destroy'])
+        ->middleware('user.authorize:call_flow_delete');
 });

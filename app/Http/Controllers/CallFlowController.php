@@ -8,7 +8,6 @@ use App\Models\CallFlows;
 use App\Models\CallFlowGroup;
 use App\Services\CallFlowService;
 use App\Services\CallRoutingOptionsService;
-use App\Services\FreeswitchEslService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -640,47 +639,16 @@ class CallFlowController extends Controller
 
     private function applyGroupExclusivity(string $callFlowUuid, ?string $group, string $status): void
     {
-        if ($status !== 'false' || !filled($group)) {
-            return;
-        }
+        $released = app(CallFlowService::class)->releaseGroup(session('domain_uuid'), $callFlowUuid, $group, $status);
 
-        $siblings = CallFlows::query()
-            ->where('domain_uuid', session('domain_uuid'))
-            ->where('call_flow_group', $group)
-            ->where('call_flow_uuid', '!=', $callFlowUuid)
-            ->where('call_flow_status', 'false')
-            ->get(['call_flow_uuid', 'call_flow_extension']);
-
-        if ($siblings->isEmpty()) {
-            return;
-        }
-
-        DB::table('v_call_flows')
-            ->whereIn('call_flow_uuid', $siblings->pluck('call_flow_uuid'))
-            ->update(['call_flow_status' => 'true']);
-
-        foreach ($siblings as $sibling) {
-            $this->notifyCallFlowBlf($sibling->call_flow_extension, 'true');
+        foreach ($released as $extension) {
+            $this->notifyCallFlowBlf($extension, 'true');
         }
     }
 
     private function notifyCallFlowBlf(?string $extension, string $status): void
     {
-        $domainName = $this->currentDomainName();
-
-        if (!filled($extension) || !filled($domainName)) {
-            return;
-        }
-
-        $command = sprintf(
-            'bgapi luarun lua/flow_notify.lua %s %s %s',
-            escapeshellarg((string) $extension),
-            escapeshellarg((string) $domainName),
-            escapeshellarg($status)
-        );
-
-        $freeSwitchService = new FreeswitchEslService();
-        $freeSwitchService->executeCommand($command);
+        app(CallFlowService::class)->notifyBlf($extension, $status, $this->currentDomainName());
     }
 
     private function afterDialplanChange($contexts): void
