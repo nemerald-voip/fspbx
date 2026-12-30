@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\ExtensionController;
 use App\Http\Controllers\Api\V1\ExtensionStatisticController;
 use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\RingGroupController;
+use App\Http\Controllers\Api\V1\VirtualReceptionistController;
 use App\Http\Controllers\Api\V1\VoicemailController;
 use App\Http\Controllers\Api\V1\PhoneNumberController;
 use App\Http\Controllers\Api\V1\CdrController;
@@ -294,4 +295,30 @@ Route::middleware(['auth:sanctum', 'api.token.auth', 'throttle:api'])->group(fun
         ->middleware('user.authorize:recording_upload');
     Route::delete('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'destroy'])
         ->middleware('user.authorize:recording_delete');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Virtual Receptionists (domain-scoped)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/domains/{domain_uuid}/virtual-receptionists', [VirtualReceptionistController::class, 'index'])
+        ->middleware('user.authorize:ivr_menu_view');
+    Route::post('/domains/{domain_uuid}/virtual-receptionists', [VirtualReceptionistController::class, 'store'])
+        ->middleware('user.authorize:ivr_menu_add');
+    Route::get('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}', [VirtualReceptionistController::class, 'show'])
+        ->middleware('user.authorize:ivr_menu_view');
+    Route::patch('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}', [VirtualReceptionistController::class, 'update'])
+        ->middleware('user.authorize:ivr_menu_edit');
+    Route::delete('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}', [VirtualReceptionistController::class, 'destroy'])
+        ->middleware('user.authorize:ivr_menu_delete');
+    Route::get('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}/keys', [VirtualReceptionistController::class, 'indexKeys'])
+        ->middleware('user.authorize:ivr_menu_view');
+    Route::post('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}/keys', [VirtualReceptionistController::class, 'storeKey'])
+        ->middleware('user.authorize:ivr_menu_edit');
+    Route::get('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}/keys/{ivr_menu_option_uuid}', [VirtualReceptionistController::class, 'showKey'])
+        ->middleware('user.authorize:ivr_menu_view');
+    Route::patch('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}/keys/{ivr_menu_option_uuid}', [VirtualReceptionistController::class, 'updateKey'])
+        ->middleware('user.authorize:ivr_menu_edit');
+    Route::delete('/domains/{domain_uuid}/virtual-receptionists/{ivr_menu_uuid}/keys/{ivr_menu_option_uuid}', [VirtualReceptionistController::class, 'destroyKey'])
+        ->middleware('user.authorize:ivr_menu_edit');
 });

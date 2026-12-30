@@ -6,7 +6,6 @@ use Inertia\Inertia;
 use App\Models\IvrMenus;
 use App\Models\Dialplans;
 use App\Models\Recordings;
-use App\Models\FusionCache;
 use Illuminate\Support\Str;
 use App\Models\IvrMenuOptions;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +13,7 @@ use Spatie\QueryBuilder\QueryBuilder;
 use Spatie\QueryBuilder\AllowedFilter;
 use App\Services\CallRoutingOptionsService;
 use App\Services\FlagService;
+use App\Services\VirtualReceptionistService;
 use App\Models\FlagOverride;
 use App\Http\Requests\StoreVirtualReceptionistRequest;
 use App\Http\Requests\UpdateVirtualReceptionistRequest;
@@ -351,50 +351,14 @@ class VirtualReceptionistController extends Controller
 
     private function generateDialPlanXML(IvrMenus $ivr): void
     {
-        $dialPlan = Dialplans::where('domain_uuid', $ivr->domain_uuid)->find($ivr->dialplan_uuid);
-        if (! $dialPlan) {
-            $ivr->dialplan_uuid = (string) Str::uuid();
-        }
-        $xml = app(\App\Services\FlagDialplanRenderer::class)->ivr($ivr);
-
-        if (! $dialPlan) {
-            $dialPlan = new Dialplans();
-            $dialPlan->dialplan_uuid = $ivr->dialplan_uuid;
-            $dialPlan->app_uuid = 'a5788e9b-58bc-bd1b-df59-fff5d51253ab';
-            $dialPlan->domain_uuid = $ivr->domain_uuid;
-            $dialPlan->dialplan_context = session('domain_name');
-            $dialPlan->dialplan_name = $ivr->ivr_menu_name;
-            $dialPlan->dialplan_number = $ivr->ivr_menu_extension;
-            $dialPlan->dialplan_continue = 'false';
-            $dialPlan->dialplan_xml = $xml;
-            $dialPlan->dialplan_order = 101;
-            $dialPlan->dialplan_enabled = $ivr->ivr_menu_enabled;
-            $dialPlan->dialplan_description = $ivr->ivr_menu_description;
-            $dialPlan->insert_date = date('Y-m-d H:i:s');
-            $dialPlan->insert_user = session('user_uuid');
-
-        } else {
-            $dialPlan->dialplan_xml = $xml;
-            $dialPlan->dialplan_name = $ivr->ivr_menu_name;
-            $dialPlan->dialplan_number = $ivr->ivr_menu_extension;
-            $dialPlan->dialplan_enabled = $ivr->ivr_menu_enabled;
-            $dialPlan->dialplan_description = $ivr->ivr_menu_description;
-            $dialPlan->update_date = date('Y-m-d H:i:s');
-            $dialPlan->update_user = session('user_uuid');
-        }
-
-        $dialPlan->save();
-        if ($ivr->isDirty('dialplan_uuid')) {
-            $ivr->save();
-        }
+        app(VirtualReceptionistService::class)->saveDialplan($ivr, session('domain_name'), session('user_uuid'));
 
         $this->clearCache($ivr);
     }
 
     private function clearCache($ivr): void
     {
-        FusionCache::clear("dialplan." . session('domain_name'));
-        FusionCache::clear("configuration.ivr.conf." . $ivr->ivr_menu_uuid);
+        app(VirtualReceptionistService::class)->clearCache($ivr->ivr_menu_uuid, session('domain_name'));
     }
 
     public function getItemOptions(VirtualReceptionistItemOptionsRequest $request)

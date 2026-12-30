@@ -56,7 +56,8 @@ class IvrMenuOptions extends Model
 
         static::retrieved(function ($model) {
             if (!empty($model->ivr_menu_option_param)) {
-                $callRoutingOptionsService = new CallRoutingOptionsService();
+                // Look the target up in the key's own domain. API requests have no web session.
+                $callRoutingOptionsService = new CallRoutingOptionsService($model->domain_uuid);
 
                 $optionDetails = $callRoutingOptionsService->reverseEngineerIVROption($model->ivr_menu_option_param);
 
