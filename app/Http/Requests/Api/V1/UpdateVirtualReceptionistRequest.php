@@ -1,0 +1,20 @@
+<?php
+
+namespace App\Http\Requests\Api\V1;
+
+class UpdateVirtualReceptionistRequest extends StoreVirtualReceptionistRequest
+{
+    protected string $permission = 'ivr_menu_edit';
+
+    public function rules(): array
+    {
+        // Omitted fields are unchanged, but a field that must have a value cannot be cleared.
+        $rules = array_map(fn (array $rules) => ['sometimes', ...$rules], parent::rules());
+
+        // An action always needs its target, even when the target was left out.
+        $rules['ivr_menu_exit_target'] = array_slice($rules['ivr_menu_exit_target'], 1);
+        $rules['ivr_menu_exit_action'] = array_slice($rules['ivr_menu_exit_action'], 1);
+
+        return $rules;
+    }
+}
