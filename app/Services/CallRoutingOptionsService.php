@@ -805,6 +805,15 @@ class CallRoutingOptionsService
             ->where($byDestination ? $definition['field'] : $model->getKeyName(), $value)->first();
     }
 
+    /** The number (or bridge UUID or recording filename) of a saved target, or null when it no longer exists. */
+    public function targetDestination(string $action, ?string $targetId): ?string
+    {
+        $definition = self::destinations()[$action] ?? null;
+        $target = $targetId && isset($definition['model']) ? $this->findTarget($action, $targetId) : null;
+
+        return $target?->{$definition['field']};
+    }
+
     /** IVR keys submit both a selected UUID and the destination written to the dialplan. */
     public function targetMatchesDestination(string $action, string $uuid, string $value): bool
     {

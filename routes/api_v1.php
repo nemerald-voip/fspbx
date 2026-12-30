@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\RingGroupController;
 use App\Http\Controllers\Api\V1\VoicemailController;
 use App\Http\Controllers\Api\V1\PhoneNumberController;
+use App\Http\Controllers\Api\V1\BusinessHoursController;
 use App\Http\Controllers\Api\V1\CdrController;
 use App\Http\Controllers\Api\V1\ClickToDialController;
 use App\Http\Controllers\Api\V1\PhoneControlController;
@@ -294,4 +295,34 @@ Route::middleware(['auth:sanctum', 'api.token.auth', 'throttle:api'])->group(fun
         ->middleware('user.authorize:recording_upload');
     Route::delete('/domains/{domain_uuid}/recordings/{recording_uuid}', [RecordingController::class, 'destroy'])
         ->middleware('user.authorize:recording_delete');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Business Hours (domain-scoped)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/domains/{domain_uuid}/business-hours', [BusinessHoursController::class, 'index'])
+        ->middleware('user.authorize:business_hours_list_view');
+    Route::post('/domains/{domain_uuid}/business-hours', [BusinessHoursController::class, 'store'])
+        ->middleware('user.authorize:business_hours_create');
+    Route::get('/domains/{domain_uuid}/business-hours/{business_hour_uuid}', [BusinessHoursController::class, 'show'])
+        ->middleware('user.authorize:business_hours_list_view');
+    Route::patch('/domains/{domain_uuid}/business-hours/{business_hour_uuid}', [BusinessHoursController::class, 'update'])
+        ->middleware('user.authorize:business_hours_update');
+    Route::delete('/domains/{domain_uuid}/business-hours/{business_hour_uuid}', [BusinessHoursController::class, 'destroy'])
+        ->middleware('user.authorize:business_hours_delete');
+    Route::get('/domains/{domain_uuid}/business-hours/{business_hour_uuid}/holidays', [BusinessHoursController::class, 'indexHolidays'])
+        ->middleware('user.authorize:business_hours_holidays_list_view');
+    Route::post('/domains/{domain_uuid}/business-hours/{business_hour_uuid}/holidays', [BusinessHoursController::class, 'storeHoliday'])
+        ->middleware('user.authorize:business_hours_holidays_create');
+    Route::get('/domains/{domain_uuid}/business-hours/{business_hour_uuid}/holidays/{holiday_uuid}', [BusinessHoursController::class, 'showHoliday'])
+        ->middleware('user.authorize:business_hours_holidays_list_view');
+    Route::patch('/domains/{domain_uuid}/business-hours/{business_hour_uuid}/holidays/{holiday_uuid}', [BusinessHoursController::class, 'updateHoliday'])
+        ->middleware('user.authorize:business_hours_holidays_update');
+    Route::delete('/domains/{domain_uuid}/business-hours/{business_hour_uuid}/holidays/{holiday_uuid}', [BusinessHoursController::class, 'destroyHoliday'])
+        ->middleware('user.authorize:business_hours_holidays_delete');
+    Route::get('/domains/{domain_uuid}/holiday-calendars', [BusinessHoursController::class, 'indexCalendars'])
+        ->middleware('user.authorize:business_hours_holidays_list_view');
+    Route::get('/domains/{domain_uuid}/holiday-calendars/{country}', [BusinessHoursController::class, 'showCalendar'])
+        ->middleware('user.authorize:business_hours_holidays_list_view');
 });
