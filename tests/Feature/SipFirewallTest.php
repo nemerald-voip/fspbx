@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\ListenForSipFirewall;
 use App\Services\AccessControlService;
 use App\Services\FreeswitchEslService;
 use App\Services\Install\InstallSchema;
@@ -12,6 +13,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionProperty;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class SipFirewallTest extends TestCase
@@ -56,15 +60,62 @@ class SipFirewallTest extends TestCase
         }
     }
 
-    public function test_listener_requests_registration_successes_and_all_authentication_failures(): void
+    public function test_listener_requests_heartbeats_registrations_and_authentication_failures(): void
     {
         $listener = Mockery::mock(FreeswitchEslService::class);
         $listener->shouldReceive('connection')->once()->andReturnSelf();
         $listener->shouldReceive('subscribeToEvents')->once()
-            ->with('plain', 'CUSTOM sofia::register sofia::register_failure')
+            ->with('plain', 'HEARTBEAT CUSTOM sofia::register sofia::register_failure')
             ->andReturn(false);
         $this->app->instance(FreeswitchEslService::class, $listener);
         $this->artisan('esl:listen-sip-firewall')->assertExitCode(1);
+    }
+
+    public static function disconnects(): array
+    {
+        return ['null read' => [5, 3], 'invalid descriptor' => [-1, 2]];
+    }
+
+    #[DataProvider('disconnects')]
+    public function test_heartbeat_checks_the_worker_and_disconnect_exits_for_systemd(int $lastDescriptor, int $reads): void
+    {
+        app(InstallSchema::class)->ensureEventGuardLogsSchema();
+        $heartbeat = Mockery::mock();
+        $heartbeat->shouldReceive('getHeader')->with('Event-Name')->andReturn('HEARTBEAT');
+        $registration = Mockery::mock();
+        $registration->shouldReceive('getHeader')->with('Event-Name')->andReturn('CUSTOM');
+
+        // ESL can still report connected after the subscribed socket is lost.
+        $socket = Mockery::mock();
+        $socket->shouldReceive('connected')->times(3)->andReturn(true, true, true, false);
+        $socket->shouldReceive('socketDescriptor')->andReturn(5, 5, $lastDescriptor);
+        $socket->shouldReceive('recvEvent')->times($reads)->andReturnUsing(
+            function () use ($heartbeat) {
+                $this->travel(20)->seconds();
+                return $heartbeat;
+            },
+            fn () => $registration,
+            fn () => null,
+        );
+        $listener = Mockery::mock(FreeswitchEslService::class);
+        $listener->shouldReceive('connection')->once()->andReturn($socket);
+        $listener->shouldReceive('subscribeToEvents')->once()->with('plain', SipFirewall::EVENTS)->andReturnTrue();
+        $this->app->instance(FreeswitchEslService::class, $listener);
+        $firewall = Mockery::mock(SipFirewall::class);
+        $firewall->shouldReceive('initialize')->once();
+        $firewall->shouldReceive('handle')->once()->with($registration);
+        $this->app->instance(SipFirewall::class, $firewall);
+
+        $worker = Mockery::mock(Process::class);
+        $worker->shouldReceive('isRunning')->twice()->andReturnTrue();
+        $worker->shouldReceive('clearOutput', 'clearErrorOutput')->andReturnSelf();
+        $worker->shouldReceive('getLastOutputTime')->andReturn(microtime(true));
+        $worker->shouldReceive('stop')->once()->with(2);
+        $command = new ListenForSipFirewall;
+        $command->setLaravel($this->app);
+        (new ReflectionProperty($command, 'inviteWorker'))->setValue($command, $worker);
+
+        $this->assertSame(1, (new CommandTester($command))->execute([]));
     }
 
     public static function authenticationMethods(): array

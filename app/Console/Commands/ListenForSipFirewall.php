@@ -19,7 +19,7 @@ class ListenForSipFirewall extends Command
     public function handle(FreeswitchEslService $listener, SipFirewall $firewall): int
     {
         // On a cold start systemd can report FreeSWITCH active before its socket accepts connections.
-        retry(60, fn () => $listener->connection(), 1000);
+        $socket = retry(60, fn () => $listener->connection(), 1000);
         // Use a dedicated subscription. The policy reads live registrations on its own connection.
         if (!$listener->subscribeToEvents('plain', SipFirewall::EVENTS)) {
             return self::FAILURE;
@@ -31,13 +31,12 @@ class ListenForSipFirewall extends Command
         }
         $this->info('FS PBX SIP Firewall is listening for SIP registrations and authentication failures.');
 
-        // A blocking recvEvent() would leave a failed child unnoticed on a quiet PBX.
-        // Use the subscribed socket directly so a disconnect always re-runs initialization.
-        $socket = $listener->connection();
+        // HEARTBEAT wakes the worker check on quiet systems. The bundled PHP ESL
+        // can invalidate the socket on a timed read while connected() stays true.
         $nextCheck = 0;
         try {
-            while ($socket->connected()) {
-                $now = time();
+            while ($socket->connected() && $socket->socketDescriptor() >= 0) {
+                $now = now()->timestamp;
                 if ($now >= $nextCheck) {
                     try {
                         $nextCheck = $this->checkInviteWorker($now);
@@ -47,17 +46,23 @@ class ListenForSipFirewall extends Command
                         $nextCheck = $now + 30;
                     }
                 }
-                if ($event = $socket->recvEventTimed(500)) {
-                    try {
-                        $firewall->handle($event);
-                    } catch (Throwable $e) {
-                        report($e);
-                    }
+                $event = $socket->recvEvent();
+                if (!$event) {
+                    break;
+                }
+                if ($event->getHeader('Event-Name') === 'HEARTBEAT') {
+                    continue;
+                }
+                try {
+                    $firewall->handle($event);
+                } catch (Throwable $e) {
+                    report($e);
                 }
             }
         } finally {
             $this->inviteWorker?->stop(2);
         }
+        $this->warn('FreeSWITCH event socket disconnected.');
         return self::FAILURE; // systemd reconnects and resubscribes after a socket disconnect.
     }
 

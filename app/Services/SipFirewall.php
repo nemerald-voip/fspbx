@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
 
 class SipFirewall
 {
-    public const EVENTS = 'CUSTOM sofia::register sofia::register_failure';
+    public const EVENTS = 'HEARTBEAT CUSTOM sofia::register sofia::register_failure';
 
     private const WINDOW = 300;
     private const THRESHOLD = 5;
