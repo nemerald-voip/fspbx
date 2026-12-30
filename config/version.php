@@ -2,6 +2,6 @@
 
 return [
 
-    'release' => '2.4.0',
+    'release' => '2.4.1',
     
 ];

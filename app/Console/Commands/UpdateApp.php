@@ -72,6 +72,7 @@ use App\Console\Commands\Updates\Update236;
 use App\Console\Commands\Updates\Update238;
 use App\Console\Commands\Updates\Update239;
 use App\Console\Commands\Updates\Update240;
+use App\Console\Commands\Updates\Update241;
 use App\Console\Commands\Updates\Update0917;
 use App\Console\Commands\Updates\Update0918;
 use App\Console\Commands\Updates\Update0925;
@@ -240,6 +241,7 @@ class UpdateApp extends Command
             '2.3.8' => Update238::class,
             '2.3.9' => Update239::class,
             '2.4.0' => Update240::class,
+            '2.4.1' => Update241::class,
             // Add more versions as needed
         ];
 
