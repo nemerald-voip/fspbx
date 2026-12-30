@@ -9,6 +9,8 @@ use App\Http\Requests\Api\V1\StoreRecordingRequest;
 use App\Http\Requests\Api\V1\UpdateRecordingRequest;
 use App\Models\Domain;
 use App\Models\Recordings;
+use App\Services\AudioLinkService;
+use App\Services\Auth\PermissionService;
 use App\Services\RecordingService;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -16,7 +18,11 @@ use Throwable;
 
 class RecordingController extends Controller
 {
-    public function __construct(private RecordingService $recordings) {}
+    public function __construct(
+        private RecordingService $recordings,
+        private AudioLinkService $links,
+        private PermissionService $permissions
+    ) {}
 
     /**
      * List recordings
@@ -193,6 +199,64 @@ class RecordingController extends Controller
         $recording = $this->recording($domain_uuid, $recording_uuid);
 
         return response()->json($this->payload($recording, $domain));
+    }
+
+    /**
+     * Get recording playback URLs
+     *
+     * Returns temporary signed URLs for playing or downloading the recording. The URLs
+     * expire after 10 minutes and need no API token, so treat them as confidential.
+     *
+     * Access rules:
+     * - Caller must have access to the target domain (domain scope).
+     * - Caller must have the `recording_play` permission.
+     * - `download_url` is null unless the caller also has the `recording_download` permission.
+     *
+     * @group Recordings
+     * @authenticated
+     *
+     * @urlParam domain_uuid string required The domain UUID. Example: 4018f7a3-8e0a-47bb-9f4f-04b1313e0e1b
+     * @urlParam recording_uuid string required The recording UUID. Example: c0ec8113-aa15-40ac-8437-47185dd9dcf4
+     *
+     * @response 200 scenario="Success" {
+     *   "object": "recording_audio_url",
+     *   "recording_uuid": "c0ec8113-aa15-40ac-8437-47185dd9dcf4",
+     *   "audio_url": "https://pbx.example.com/audio/recordings/c0ec8113-aa15-40ac-8437-47185dd9dcf4/stream?expires=1767052800&signature=abc123",
+     *   "download_url": "https://pbx.example.com/audio/recordings/c0ec8113-aa15-40ac-8437-47185dd9dcf4/download?expires=1767052800&signature=def456",
+     *   "filename": "uploaded_abc123.wav",
+     *   "expires_at": 1767052800
+     * }
+     * @response 400 scenario="Invalid domain UUID" {"error":{"type":"invalid_request_error","message":"Invalid domain UUID.","code":"invalid_request","param":"domain_uuid"}}
+     * @response 400 scenario="Invalid recording UUID" {"error":{"type":"invalid_request_error","message":"Invalid recording UUID.","code":"invalid_request","param":"recording_uuid"}}
+     * @response 401 scenario="Unauthenticated" {"error":{"type":"authentication_error","message":"Unauthenticated.","code":"unauthenticated"}}
+     * @response 403 scenario="Forbidden" {"success":false,"message":"Forbidden (missing permission).","error":{"code":"forbidden_permission","permission":"recording_play"}}
+     * @response 404 scenario="Domain not found" {"error":{"type":"invalid_request_error","message":"Domain not found.","code":"resource_missing","param":"domain_uuid"}}
+     * @response 404 scenario="Recording not found" {"error":{"type":"invalid_request_error","message":"Recording not found.","code":"resource_missing","param":"recording_uuid"}}
+     * @response 404 scenario="Audio not found" {"error":{"type":"invalid_request_error","message":"No audio available for this recording.","code":"resource_missing","param":"recording_uuid"}}
+     */
+    public function audioUrl(Request $request, string $domain_uuid, string $recording_uuid)
+    {
+        $domain = $this->domain($domain_uuid);
+        $recording = $this->recording($domain_uuid, $recording_uuid);
+
+        if ($this->links->recordingPath($recording, $domain) === null) {
+            throw new ApiException(404, 'invalid_request_error', 'No audio available for this recording.', 'resource_missing', 'recording_uuid');
+        }
+
+        $links = $this->links->links(
+            'audio.recordings',
+            $recording->recording_uuid,
+            $this->permissions->userHasPermission($request->user(), 'recording_download', $domain_uuid)
+        );
+
+        return response()->json([
+            'object' => 'recording_audio_url',
+            'recording_uuid' => (string) $recording->recording_uuid,
+            'audio_url' => $links['audio_url'],
+            'download_url' => $links['download_url'],
+            'filename' => (string) $recording->recording_filename,
+            'expires_at' => $links['expires_at'],
+        ]);
     }
 
     /**

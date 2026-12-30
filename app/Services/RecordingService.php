@@ -7,14 +7,14 @@ use App\Models\Recordings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Throwable;
 
 class RecordingService
 {
+    public function __construct(private AudioUploadConverter $converter) {}
+
     private function query(string $domainUuid): Builder
     {
         return Recordings::query()->where('domain_uuid', $domainUuid);
@@ -137,42 +137,9 @@ class RecordingService
     /** @return array{bytes:int, sha256:string} */
     private function updateAudio(Recordings $recording, Domain $domain, UploadedFile $upload): array
     {
-        $disk = Storage::disk('recordings');
-        $relativePath = $domain->domain_name.'/'.$recording->recording_filename;
-        $targetPath = $disk->path($relativePath);
-        $directory = dirname($targetPath);
-
-        if (! is_dir($directory) && ! mkdir($directory, 0775, true) && ! is_dir($directory)) {
-            throw new RuntimeException(__('Unable to create the recording directory.'));
-        }
-
-        $temporaryPath = $directory.'/.'.basename($targetPath).'.'.bin2hex(random_bytes(8)).'.tmp.wav';
-
-        try {
-            $result = Process::timeout(120)->run([
-                'ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-                '-i', $upload->getRealPath(), '-vn', '-acodec', 'pcm_s16le',
-                '-ac', '1', '-ar', '16000', $temporaryPath,
-            ]);
-
-            if (! $result->successful() || ! is_file($temporaryPath) || filesize($temporaryPath) === 0) {
-                throw new RuntimeException(__('The uploaded audio could not be converted to a valid recording.'));
-            }
-
-            if (! rename($temporaryPath, $targetPath)) {
-                throw new RuntimeException(__('The recording could not be updated.'));
-            }
-
-            clearstatcache(true, $targetPath);
-
-            return [
-                'bytes' => (int) filesize($targetPath),
-                'sha256' => (string) hash_file('sha256', $targetPath),
-            ];
-        } finally {
-            if (is_file($temporaryPath)) {
-                @unlink($temporaryPath);
-            }
-        }
+        return $this->converter->convert(
+            $upload,
+            Storage::disk('recordings')->path($domain->domain_name.'/'.$recording->recording_filename)
+        );
     }
 }

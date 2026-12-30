@@ -924,7 +924,7 @@ class VoicemailController extends Controller
 
                 // Delete related voicemail greetings
                 if (method_exists($vm, 'greetings')) {
-                    $vm->greetings()->delete();
+                    $vm->greetings($vm->domain_uuid)->delete();
                 }
 
                 // Delete voicemail directory on disk: {domain_name}/{voicemail_id}
